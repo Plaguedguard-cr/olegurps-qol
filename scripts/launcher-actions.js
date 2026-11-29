@@ -3,7 +3,7 @@ import { moduleText } from './localization.js';
 // Only module-owned entrypoints. Never discover or evaluate World Macro commands.
 const macro = (id, macroId, image, section, tokenRequired = false) => Object.freeze({
   id, macroId, labelKey: `OleGURPS.Macro.${macroId}`,
-  image: `modules/olegurps-qol/assets/${image}.png`, section, tokenRequired,
+  image: `modules/olegurps-qol/assets/${image}.webp`, section, tokenRequired,
   handler: id, method: 'open', gmOnly: false
 });
 

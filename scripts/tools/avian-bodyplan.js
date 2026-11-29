@@ -5,7 +5,7 @@ export const AVIAN_BODYPLAN = Object.freeze({
   id: "avian",
   ggaBodyplan: "avian",
   label: "Avian",
-  image: "modules/olegurps-qol/assets/avian.png",
+  image: "modules/olegurps-qol/assets/avian.webp",
   aspectRatio: "941 / 1672",
   randomTable: {
     Eye: { roll: "-", penalty: -9, zoneId: "eye" },

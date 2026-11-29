@@ -342,12 +342,14 @@ export function installDamageShotLink(runtime = globalThis) {
   };
   const render = function(actor, diceData, targetmods, draggableData, event, ...args) {
     const context = event && events.get(event), roll = draggableData?.[0]?.roll;
-    if(context?.status==='linked'&&actor?.id===context.shot.actorId&&context.shot.damage?.nativeSafe)
-      draggableData=draggableData.map(d=>applyGyrojetDamageResult(d,context.shot.damage.rules?.gyrojetRange,context.component??'kinetic'));
-    if(context?.status==='linked'&&actor?.id===context.shot.actorId&&context.shot.damage?.nativeSafe)
-      draggableData=draggableData.map(d=>applyUTDamageResult(d,context.shot.damage.rules,context.component??'kinetic'));
-    if(context?.status==='linked'&&actor?.id===context.shot.actorId&&context.shot.damage?.nativeSafe)
-      draggableData=draggableData.map(d=>applyLTBowDamageResult(d,context.shot.damage.rules,context.component??'kinetic'));
+    if(context?.status==='linked'&&actor?.id===context.shot.actorId&&context.shot.damage?.nativeSafe){
+      const rules=context.shot.damage.rules,role=context.component??'kinetic';
+      if(rules?.manualDamage?.role!==role){
+        draggableData=draggableData.map(d=>applyGyrojetDamageResult(d,rules?.gyrojetRange,role));
+        draggableData=draggableData.map(d=>applyUTDamageResult(d,rules,role));
+        draggableData=draggableData.map(d=>applyLTBowDamageResult(d,rules,role));
+      }
+    }
     const exotic=exoticDamageProvenance(context);if(exotic)draggableData=draggableData.map(d=>({...d,olegurpsExoticBeam:exotic}));
     if (context && roll && typeof roll === "object") {
       rolls.set(roll, context.status === "linked" && actor?.id !== context.shot.actorId

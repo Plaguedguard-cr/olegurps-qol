@@ -55,7 +55,7 @@ import { resolveRangedGoverningSkill, bindingForGoverningSkill,
 import { migrateAmmoInventory, projectAmmoInventory, validateInventory, installedMagazine,
   applyInventoryOperation, whole, inventoryTotal, initializeInstalledMagazine, ammoTypeKey as ammoTypeKeyForLoad } from "./ammo-inventory.js";
 import { actorResourceWrites as inventoryWrites, withActorResourceWrite } from "./actor-resource-writes.js";
-import { immutableCopy, createShotSnapshot } from "./attack-profile-resolver.js";
+import { applyShotDamageOverride, immutableCopy, createShotSnapshot } from "./attack-profile-resolver.js";
 import { StandaloneWeaponService, standaloneAmmoCarriers } from "./standalone-weapon-service.js";
 import { lematBarrel } from "../ht-physical-ammunition-evidence.js";
 import { readAmmunitionApproval } from "./ammunition-approval-service.js";
@@ -1272,6 +1272,7 @@ export class AmmoService {
       const distance = profile.context?.shotgun?.physicalDistance ?? profile.context?.physicalDistance ?? profile.context?.environment?.actualDistance;
       if (range && Number.isFinite(distance) && (distance < range.minimum || distance > range.maximum))
         throw new Error("OutsideAmmunitionRange");
+      profile=applyShotDamageOverride(profile, value=>globalThis.GURPS?.parselink?.(value));
       const reserved=await reserveShotId(this.actor,attackId,weaponId);
       const result = await execute({...prepared, profile});
       if (!result?.rolled){if(reserved)await cancelShotId(this.actor,attackId);return { ...result, profile, spent: 0 };}

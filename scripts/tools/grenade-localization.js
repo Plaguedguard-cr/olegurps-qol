@@ -26,6 +26,7 @@ export const grenadeLabels={
   "FrightTableManual":"Провал Fright Check: выполните бросок по таблице страха с этой степенью провала (B360–361).",
   "LegacyResultManual":"См. сохранённый результат в чате; подробности старой проверки не изменены.",
   "TLHint":"Tech Level начинки",
+  TLByPayload: 'ТУ по начинке',
   "Swarm_surveillance":"Surveillance Swarm",
   "Swarm_security":"Security Swarm",
   "Swarm_repair":"Repair Swarm",

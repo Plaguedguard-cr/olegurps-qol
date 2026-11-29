@@ -42,6 +42,11 @@ const rows = [
   profile('ht-stingball','M452 Stingball','HT',8,.5,'1d+1','1d-1',[2,3],{modeId:'WXKbQfaTOJ0ADcUdk',equipmentId:'exPXPzu54jHibSH0_',fragments:{formula:'1d-1',type:'cr',divisor:1},fragmentRadius:7,effects:[stun,'HT193: резиновые поражающие элементы, радиус 7 ярдов.']}),
 ];
 export const HAND_GRENADES = freeze(rows);
+export function grenadeTLLabel(name, {tl, tlRange, superscience} = {}) {
+  if (/\(TL[^)]*\)/u.test(name)) return name;
+  const levels = tlRange?.join('–') ?? (Number.isInteger(tl) ? tl : '');
+  return levels !== '' || superscience ? `${name} (TL${levels}${superscience ? '^' : ''})` : name;
+}
 export function resolveHandGrenade(selection, catalogs) {
   if(typeof selection==='string')selection={id:selection};
   const fixed=HAND_GRENADES.find(p=>p.id===selection?.id);

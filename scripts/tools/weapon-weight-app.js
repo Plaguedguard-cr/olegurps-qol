@@ -1,8 +1,10 @@
-import {weaponWeightPresentation,formatWeaponWeight,setManualWeaponMass} from './weapon-weight.js';
+import {weaponWeightPresentation,formatWeaponWeight,setManualWeaponMass,weightSettings} from './weapon-weight.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const explanation=a=>/[А-Яа-яЁё]/u.test(a.reason??'')?a.reason:a.automaticUnitLb===null?'Масса компонента не подтверждена.':a.source?.massIncomplete?'Подтверждена только часть массы компонента.':'';
 export function weaponWeightControls(actor,id,{actionAttribute='data-ammo-action',weaponId=null}={}){
- const g=weaponWeightPresentation(actor,id),attr=weaponId?`data-weapon-id="${esc(weaponId)}"`:`data-visibility-id="${esc(id)}"`;
+ const settings=weightSettings();
+ if(!settings.enabled)return '';
+ const g=weaponWeightPresentation(actor,id,{settings}),attr=weaponId?`data-weapon-id="${esc(weaponId)}"`:`data-visibility-id="${esc(id)}"`;
  const title=(g.backpack?'Учитывать в нагрузке':'Исключено из нагрузки')+(g.complete?'':' · Есть неподтверждённые компоненты')+(g.atoms.some(a=>a.provenance==='USER_DEFINED')?' · Есть ручная масса':'');
  return `<span class="gam-weapon-weight"><button type="button" class="gam-melee-icon-button gam-weight-backpack ${g.backpack?'active':''}" ${actionAttribute}="weight-backpack" ${attr} aria-pressed="${g.backpack}" aria-label="Учитывать вес" title="${esc(title)}" ${id?'':'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2a3 3 0 0 0-3 3v1a5 5 0 0 0-2 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a5 5 0 0 0-2-4V5a3 3 0 0 0-3-3H9zm0 2h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1zm-2 9h10v6H7v-6zm2 2v2h6v-2H9z"/></svg></button><button type="button" class="gam-weight-value" ${actionAttribute}="weight-edit" ${attr} title="Указать массу компонентов" ${id?'':'disabled'}>${esc(formatWeaponWeight(g))}</button></span>`;
 }

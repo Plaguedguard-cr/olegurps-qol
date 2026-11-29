@@ -1200,6 +1200,11 @@ export class FirePreparationApp extends ApplicationV2 {
     captureDuckFootInputs(this);
     const root = this.element;
     if (!(root instanceof HTMLElement)) return;
+    const damage = root.querySelector('[name="shotDamage"]');
+    if (damage) {
+      const value = damage.value.trim();
+      this.fireState.damageOverride = value === damage.dataset.automatic ? '' : value;
+    }
     this.fireState.fluidDoses=Number(root.querySelector('[name="fluidDoses"]')?.value??1);
     this.fireState.fluidBounces=Number(root.querySelector('[name="fluidBounces"]')?.value??0);
     this.fireState.shots = root.querySelector('[name="shots"]')?.value ?? "";
@@ -1289,6 +1294,7 @@ export class FirePreparationApp extends ApplicationV2 {
     const distance=exact?Number(exactGyro?this.fireState.projectileDistance:this.fireState.proximityDistance):targetDistance;
     const areaDistance=this.attack?.platformRules?.areaAttack&&this.fireState.areaPoint?measureCanvasPointDistanceYards(this.token,this.fireState.areaPoint):null;
     return {
+      damageOverride: this.fireState.damageOverride ?? '',
       fluidDoses:Number(this.element?.querySelector('[name="fluidDoses"]')?.value??this.fireState.fluidDoses??1),
       duckArc:readDuckFootContext(this),
       fluidBounces:Number(this.element?.querySelector('[name="fluidBounces"]')?.value??this.fireState.fluidBounces??0),
@@ -2454,6 +2460,12 @@ export class FirePreparationApp extends ApplicationV2 {
       await this.render({ force: true });
       return;
     }
+    if (button.dataset.fireAction === 'automatic-damage') {
+      this.fireState.damageOverride = '';
+      const damage = this.element.querySelector('[name="shotDamage"]');
+      if (damage) damage.value = damage.dataset.automatic;
+      return;
+    }
     if (button.dataset.fireAction !== "confirm" || this._submitting) return;
 
     this._captureFields();
@@ -2935,6 +2947,10 @@ export class FirePreparationApp extends ApplicationV2 {
           <div class="gam-fire-summary-main">
             <h3 data-attack-title>${escapeHTML(this.mode === "standalone" ? "Fire Control" : this._getAttackTitle())}</h3>
             ${this.mode === "standalone" ? this._buildStandaloneStats(fireState) : `<p class="gam-fire-attack-stats" data-attack-stats title="${escapeHTML(attackStats)}">${escapeHTML(attackStats)}</p>`}
+            ${this.mode==='weapon'&&this.attack?.shotDamageFormula ? `<div class="gam-fire-shot-damage">
+              <label>Damage<input type="text" name="shotDamage" maxlength="80" data-automatic="${escapeHTML(this.attack.shotDamageFormula)}"
+                value="${escapeHTML(fireState.damageOverride || this.attack.shotDamageFormula)}"></label>
+              <button type="button" data-fire-action="automatic-damage">${escapeHTML(moduleText('OleGURPS.Fix13.Automatic'))}</button></div>` : ''}
             ${this.attack?.ammunitionDisplay?.electrolaser?`<small class="gam-fire-electrolaser-hint" data-electrolaser-effect-hint${this.attack.ammunitionDisplay.electrolaser.hint?'':' hidden'}>${escapeHTML(this.attack.ammunitionDisplay.electrolaser.hint)}</small>`:''}
             ${this.attack?.ammunitionRobot?'<p>Регистрация запуска робота. Команды: Artillery (Guided Missile); поведение, время полёта и попадание разрешаются вручную. Броска попадания стрелка нет.</p>':''}
             ${this.attack?.platformRules?.areaAttack?`<button type="button" data-fire-action="area-point">Выбрать точку области</button><p>${fireState.areaPoint?'Точка выбрана; атака области +4 (B414).':'Выберите точку на сцене; атака области +4 (B414).'}</p><label><input type="checkbox" name="areaSquaredScatter"${fireState.areaSquaredScatter?' checked':''}>Точка в воздухе/под водой: квадрат степени промаха (B414)</label>`:''}

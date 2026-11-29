@@ -105,6 +105,7 @@ export function withRuntimeAmmoStats(attack, actor, state, ammunition = undefine
   delete cleanAttack.ammunitionRobot;
   delete cleanAttack.ammunitionReadinessReason;
   delete cleanAttack.ammunitionDisplay;
+  delete cleanAttack.shotDamageFormula;
   delete cleanAttack.ammunitionRequiredStrength;
   delete cleanAttack.weaponStrength;
   try {
@@ -145,7 +146,9 @@ export function withRuntimeAmmoStats(attack, actor, state, ammunition = undefine
       ammunitionReadinessReason: profile.damage.reason };
     if (profile.damage.nativeSafe) {
       const changes = profile.damage.effectiveChanges ?? {};
-      return { ...cleanAttack, ammunitionDisplay, ammunitionProjectileKind: profile.effective.ammunitionProjectileKind ?? null,
+      const manualDamage = profile.damage.formula && !profile.damage.rules.instructionOnly && !profile.attackResult;
+      return { ...cleanAttack, ammunitionDisplay, ...(manualDamage?{shotDamageFormula:profile.damage.formula}:{}),
+        ammunitionProjectileKind: profile.effective.ammunitionProjectileKind ?? null,
         ...(profile.damage.rules.robot?{ammunitionRobot:profile.damage.rules.robot}:{}),
         ...(profile.damage.rules.electrolaser?{electrolaser:profile.damage.rules.electrolaser}:{}),
         ammunitionHitBonus:profile.damage.rules.fluid?0:profile.damage.rules.attackBonus??0,

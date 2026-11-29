@@ -5,7 +5,7 @@ export const WINGED_HEXAPOD_BODYPLAN = Object.freeze({
   id: "winged-hexapod",
   ggaBodyplan: "hexapodWinged",
   label: "Winged Hexapod",
-  image: "modules/olegurps-qol/assets/winged-hexapod.png",
+  image: "modules/olegurps-qol/assets/winged-hexapod.webp",
   aspectRatio: "1024 / 1536",
   randomTable: {
     Eye: { roll: "-", penalty: -9, zoneId: "eye" },

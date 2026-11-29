@@ -23,7 +23,7 @@ export function buildDefenseStatusEffects(taggedSettings) {
     return [1, 2, 3].map(bonus => ({
       id: `${MODULE_ID}-${id}-${bonus}`,
       name: `${label} +${bonus}`,
-      img: `modules/${MODULE_ID}/assets/status-effects/${id}${bonus}.png`,
+      img: `modules/${MODULE_ID}/assets/status-effects/${id}${bonus}.webp`,
       order: 1,
       changes: [{
         key: "system.conditions.self.modifiers",

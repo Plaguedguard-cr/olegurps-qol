@@ -65,6 +65,7 @@ function ensureModuleStylesheet() {
 }
 
 const catalogs = new CatalogService();
+let catalogInitialization;
 const weaponCatalogBindings = new WeaponCatalogBindingService(catalogs);
 const ammunitionCompatibility = new AmmunitionCompatibilityService(catalogs);
 const automaticAmmunitionProfiles = new AutomaticAmmunitionProfileService({ catalogs, compatibility: ammunitionCompatibility });
@@ -108,7 +109,7 @@ Hooks.once("init", () => {
   registerWeaponAssistantReset();
   registerLTPersonalSettings();
   globalThis.OleGURPSQOL = api;
-  void catalogs.load().catch(error =>
+  catalogInitialization = catalogs.load().catch(error =>
     console.error("OleGURPS QOL: catalog initialization failed.", error));
 });
 
@@ -149,10 +150,13 @@ Hooks.once("ready", async () => {
   }
   try {
     installEncumbranceCompatibility();
-    installWeaponWeightAdapter();
   } catch (error) {
     console.error("OleGURPS QOL: encumbrance compatibility failed.", error);
   }
+  // Catalog-backed weight is ready after loading settles, independently of the public API.
+  void catalogInitialization
+    .then(() => installWeaponWeightAdapter())
+    .catch(error => console.error("OleGURPS QOL: weapon weight adapter failed.", error));
   const module = game.modules.get(MODULE_ID);
   if (module) module.api = api;
   game.olegurpsQOL = api;

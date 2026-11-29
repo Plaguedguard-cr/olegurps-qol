@@ -13,8 +13,8 @@ const validMass=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0
 const quantity=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 const get=(value,path)=>String(path??'').split('.').reduce((v,k)=>v?.[k],value);
 const unique=rows=>[...new Set(rows.filter(Boolean))];
-export const weightSettings=()=>{
- const read=(key,fallback)=>{try{return globalThis.game.settings.get(scope,key)??fallback;}catch{return fallback;}};
+export const weightSettings=(runtime=globalThis)=>{
+ const read=(key,fallback)=>{try{return runtime.game.settings.get(scope,key)??fallback;}catch{return fallback;}};
  return {enabled:read('weaponWeightEnabled',false),A:read('weaponWeightWeapon',true),B:read('weaponWeightFeeds',true),C:read('weaponWeightLoaded',true),D:read('weaponWeightLoose',true)};
 };
 export function readWeaponWeightState(actor,id){return actor?.getFlag?.(scope,WEAPON_WEIGHT_FLAG)?.instances?.[weaponStateKey(id)]??{};}
@@ -60,7 +60,7 @@ function collect(actor,catalogs){
  for(const g of groups.values()){g.modelIds=unique(g.modelIds);g.modeIds=unique(g.modeIds);}
  return [...groups.values()];
 }
-function ammoFact(type,modeId,weapon){
+export function ammunitionWeightFact(type,modeId,weapon){
  if(type?.source!=='catalog')return {unitLb:null,reason:'Старая или внешняя партия без подтверждённой физической массы.'};
  let fact=ammunitionMassFact(type.book,type.ammoId),unitLb=fact?.unitLb??fact?.knownBaseLb??null,reason=fact?.reason??'Нет подтверждённой массы физической единицы.',massIncomplete=fact?.unitLb==null&&validMass(fact?.knownBaseLb),provenance='SOURCE';
  const artillery=type.book==='lt'&&type.recipe?.variantId==='lt_artillery_load'?ltArtilleryProfile(modeId):null;
@@ -74,6 +74,7 @@ function ammoFact(type,modeId,weapon){
  if(prepared&&type.recipe.parameters.boosted!==true&&!type.recipe.parameters.artillery){unitLb=fact.fullShotLb;reason='Готовый полный заряд: опубликованная масса включает порох; отдельные компоненты повторно не прибавляются.';}
  const variant=type.recipe?.variantId;
  if(variant){const rule=variantMassFact(type.book,variant);
+  if(rule?.status==='SOURCE_NOMINAL_WPS'&&validMass(unitLb))reason=rule.reason;
   if(fact?.includedVariants?.includes(variant)){}
   else if(rule?.category==='B'&&validMass(rule.factor)&&validMass(unitLb))unitLb*=rule.factor;
   else if(rule?.category==='C'&&validMass(rule.absoluteLb))unitLb=rule.absoluteLb;
@@ -113,7 +114,7 @@ function resolveGroup(actor,g,settings){
   if(resourceOnlyWeapon(w))continue;
   if(!inventory||inventory.version!==1){atom('D','legacy:'+w.id,'Непроверенный старый боезапас',1,null,null,'Нужно открыть учёт боеприпасов и проверить сохранённые партии.');continue;}
   const stocks=inventory.stocks??[],magazines=inventory.magazines??[];
-  const addAmmo=(category,type,count,suffix='')=>{const fact=ammoFact(type,modeId,w),sealed=type?.sealedPlatformModeId&&g.modeIds.includes(type.sealedPlatformModeId),unit=whole&&!type?.recipe?(sealed?body.publishedLb:fact.unitLb??body.publishedLb):fact.unitLb;atom(whole?'A':category,'ammo:'+String(type?.key??suffix),type?.name??'Боеприпасы',count,unit,fact,fact.reason);};
+  const addAmmo=(category,type,count,suffix='')=>{const fact=ammunitionWeightFact(type,modeId,w),sealed=type?.sealedPlatformModeId&&g.modeIds.includes(type.sealedPlatformModeId),unit=whole&&!type?.recipe?(sealed?body.publishedLb:fact.unitLb??body.publishedLb):fact.unitLb;atom(whole?'A':category,'ammo:'+String(type?.key??suffix),type?.name??'Боеприпасы',count,unit,fact,fact.reason);};
   for(const stock of stocks)addAmmo('D',stock.type,stock.rounds,stock.key);
   for(const mag of magazines){
    if(!whole&&!policy.fixed&&!feed?.fixed){const standard=feed&&[feed.nominalCapacity,feed.logicalCapacity].includes(mag.capacity);
@@ -127,7 +128,7 @@ function resolveGroup(actor,g,settings){
    }else{const stock=stocks.find(s=>s.key===mag.ammoKey);addAmmo('C',stock?.type,mag.rounds,mag.ammoKey??mag.id);}
   }
   for(const c of w.ltEarly?.components??[])atom('D','lt-component:'+(c.key??c.kind),'Компонент заряда: '+c.kind,c.rounds,null,null,'Количество навесок не является массой в lb.');
-  if(w.executionVariant==='etc'||w.executionVariant==='lp')atom('A','conversion:'+w.id,'Комплект '+w.executionVariant.toUpperCase(),1,null,null,'Масса установленной модификации и её питания требует отдельного значения.');
+  if(w.executionVariant==='lp')atom('A','conversion:'+w.id,'Комплект LP',1,null,null,'Масса установленной модификации и её питания требует отдельного значения.');
  }
  const active=atoms.filter(a=>a.enabled),knownLb=active.reduce((sum,a)=>sum+a.knownLb,0),complete=active.every(a=>a.complete);
  const hidden=visibility.isHidden(g.id,g.proof??undefined),backpack=saved.backpack!==false;
@@ -138,4 +139,5 @@ export function calculateWeaponWeight(actor,{catalogs=globalThis.OleGURPSQOL?.ca
  return {unit:'lb',enabled:settings.enabled,knownLb:groups.reduce((sum,g)=>sum+g.contributionLb,0),complete:groups.filter(g=>g.included).every(g=>g.complete),groups};
 }
 export function weaponWeightPresentation(actor,id,options){return calculateWeaponWeight(actor,options).groups.find(g=>g.id===id)??{id,atoms:[],knownLb:0,complete:false,backpack:readWeaponWeightState(actor,id).backpack!==false};}
-export const formatWeaponWeight=g=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:4}).format(g.knownLb)+(g.complete?'':'+')+' lb';
+export const formatWeaponWeight=g=>!g.knownLb&&!g.complete ? '– lb' :
+ new Intl.NumberFormat('ru-RU',{maximumFractionDigits:4}).format(g.knownLb)+(g.complete?'':'+')+' lb';

@@ -70,6 +70,11 @@
     "reason": "Accepts the typographic minus in damage formulas entered by users."
   },
   {
+    "file": "scripts/tools/attack-profile-resolver.js",
+    "text": "  const formula=String(profile.context?.damageOverride??'').trim().replaceAll('\\u2212','-');",
+    "reason": "Accepts and normalizes a typographic minus in the player's per-shot Damage input."
+  },
+  {
     "file": "scripts/ht-specialized-platforms.js",
     "text": "    const bulk=String(overrides.hostBulk??'').replaceAll('\\u2212','-');",
     "reason": "Reads legacy or user-entered host Bulk."

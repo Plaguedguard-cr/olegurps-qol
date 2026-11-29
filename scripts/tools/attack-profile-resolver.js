@@ -1,3 +1,4 @@
+import { moduleText } from '../localization.js';
 import {HT_TEAR_SPRAY_MODE,htTearSprayDamage,attachBiochemicalEffect} from './biochemical-integration.js';
 import {ltBowProfile} from '../lt-bow-source.js';
 import {ltBowDamage} from './lt-bow.js';
@@ -654,6 +655,21 @@ export class AttackProfileResolver {
         catalogStatisticsApplied: !!weaponHandling && !attack?.standaloneRef &&
           (JSON.stringify(convertedRaw)!==JSON.stringify(raw)||!!weaponHandling.bulkMetadata||weaponHandling.rclNotApplicable&&raw.rcl!=null) }, transformations, context });
   }
+}
+
+export function applyShotDamageOverride(profile, parseLink) {
+  const formula=String(profile.context?.damageOverride??'').trim().replaceAll('\u2212','-');
+  if(!formula||formula===profile.damage.formula)return profile;
+  const damage=profile.damage;
+  const syntax=/^\d+(?:d(?:6)?(?:[+-]\d+){0,2})?(?:[x×*]\d+)?\s*(?:\(\d+(?:\.\d+)?\))?!?\s+[a-z][a-z+-]*(?:\s+[a-z]+)*$/iu;
+  const parsed=syntax.test(formula)?parseLink?.(formula)?.action:null;
+  if(!damage.nativeSafe||!damage.formula||damage.rules.instructionOnly||profile.attackResult||parsed?.type!=='damage'||parsed.next)
+    throw Error(moduleText('OleGURPS.Fix13.InvalidDamage'));
+  const role=damage.rules.primaryDamageRole??'kinetic';
+  const manualDamage={formula,automatic:damage.formula,role};
+  const components=damage.components.map(component=>component.role===role&&component.status==='resolved'?{...component,formula}:component);
+  return immutableCopy({...profile,effective:{...profile.effective,damage:formula},
+    damage:{...damage,formula,components,rules:{...damage.rules,manualDamage}}});
 }
 
 export function createShotSnapshot(profile, { attackId, spent = 0, resourceTiming = "unmanaged",

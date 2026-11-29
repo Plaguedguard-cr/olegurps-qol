@@ -1,7 +1,7 @@
 export const QUADRUPED_BODYPLAN = Object.freeze({
   id: "quadruped",
   label: "Quadruped",
-  image: "modules/olegurps-qol/assets/quadruped-zone.png",
+  image: "modules/olegurps-qol/assets/quadruped-zone.webp",
   aspectRatio: "1024 / 1536",
   randomTable: {
     Eye: { roll: "-", penalty: -9, zoneId: "eye" },

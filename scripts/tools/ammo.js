@@ -418,12 +418,7 @@ export async function openAmmoManager() {
       border: 1px dashed rgba(128, 128, 128, 0.42);
     }
 
-    .gam-result:not(:empty) {
-      margin: 0 0 10px;
-      padding: 7px 9px;
-      border: 1px solid rgba(128, 128, 128, 0.3);
-      border-radius: 5px;
-    }
+    .gam-result { margin: 0; padding: .15rem .35rem; }
 
     @media (max-width: 720px) {
       .gam-toolbar {
@@ -794,6 +789,7 @@ export async function openAmmoManager() {
     }
     return {
       shots,
+      damageOverride:values.damageOverride,
       fluidDoses:values.fluidDoses??1,fluidBounces:values.fluidBounces??0,
       physicalShots: shots,
       maRanged:rangedOption,
@@ -967,6 +963,7 @@ export async function openAmmoManager() {
           const profile = resolveRuntimeAttackProfile({ actor, attack: rollAttack, weaponId,
             state: current, ammunition, context: { kind: preparedSnapshot ? "ranged-rapid-strike" : "normal",
               ...rangedPerkContext(shotOptions.combatCalculation),
+              damageOverride:shotOptions.damageOverride,
               ...(shotOptions.maRanged?{maCombatOptions:shotOptions.maRanged}:{}),
               fluidDoses:shotOptions.fluidDoses??1,fluidBounces:shotOptions.fluidBounces??0,
               supportSelection:shotOptions.supportSelection??null,braced:shotOptions.braced,
@@ -1133,10 +1130,7 @@ export async function openAmmoManager() {
     const { weapon } = getWeaponContext(state, weaponId);
     const loaded = weapon.magazines[weapon.loadedIndex] ?? 0;
 
-    if (loaded <= 0) {
-      ui.notifications.warn("Установленный магазин пуст.");
-      return false;
-    }
+    if (loaded <= 0) throw Error("Установленный магазин пуст.");
 
     const data = await DialogV2.input({
       window: { title: `Списать патроны: ${weapon.name}` },
@@ -1176,10 +1170,8 @@ export async function openAmmoManager() {
     const values = data.object ?? data;
     const requested = Number(String(values.shots ?? "").trim().replace(",", "."));
 
-    if (!Number.isInteger(requested) || requested < 1 || requested > loaded) {
-      ui.notifications.error(`Введите целое число от 1 до ${loaded}.`);
-      return false;
-    }
+    if (!Number.isInteger(requested) || requested < 1 || requested > loaded)
+      throw Error(`Введите целое число от 1 до ${loaded}.`);
 
     const fired = Math.min(requested, loaded, weapon.totalAmmo);
     if (!await ammoService.consumeLoadedRounds(state, weapon, fired)) return false;
@@ -1202,8 +1194,7 @@ export async function openAmmoManager() {
     const { weapon } = getWeaponContext(state, weaponId);
     const newIndex = Number(magazineIndex);
     if (!Number.isInteger(newIndex) || newIndex < 0 || newIndex >= weapon.magazines.length) {
-      ui.notifications.error("Выбранный магазин больше недоступен.");
-      return false;
+      throw Error("Выбранный магазин больше недоступен.");
     }
     if (newIndex === weapon.loadedIndex&&(!uawGroup(weapon)||activeUAWCarrier(state,weapon)?.id===weapon.id)) return false;
 
@@ -1273,8 +1264,8 @@ export async function openAmmoManager() {
     try { await api?.catalogs?.load(); } catch (error) { console.warn("OleGURPS QOL: catalog unavailable", error); }
     const draft = new WeaponConfigurationDraft({ actor, state, attacks, existing,
       catalogs: api?.catalogs, bindings: api?.weaponCatalogBindings, ammunition: api?.ammunitionCompatibility });
-    const data = await DialogV2.input({
-      window: { title: existing ? `${weaponText("Configure")}: ${existing.name}` : weaponText("Add") },
+    const data = await DialogV2.wait({
+      window: { title: existing ? `${weaponText("Configure")}: ${existing.name}` : weaponText("Add"), resizable:true },
       position: { width: 720 },
       content: weaponConfigurationHTML(draft),
       render: (_event, dialog) => {
@@ -1289,16 +1280,19 @@ export async function openAmmoManager() {
             candidates: mode.analysis?.automatic?.candidates ?? [] } });
         });
       },
-      ok: { label: weaponText("Save"), icon: "fa-solid fa-floppy-disk" },
+      buttons: [
+        { action:'save', label:weaponText("Save"), icon:"fa-solid fa-floppy-disk", default:true,
+          callback:(_event,button)=>Object.fromEntries(new FormData(button.form)) },
+        { action:'cancel', label:moduleText('OleGURPS.Fix13.Cancel'), callback:()=>false }
+      ],
       rejectClose: false,
       modal: false
     });
     if (!data) return false;
-    const values = data.object ?? data;
+    const values = data;
     draft.selectAttack(String(values.attackPath ?? draft.path));
     if (!draft.standalone && !draft.attack) {
-      ui.notifications.error(weaponText("SelectAttack"));
-      return false;
+      throw Error(weaponText("SelectAttack"));
     }
     draft.campaignTL = parseCampaignTL(values.campaignTL ?? draft.campaignTL);
     const result = await draft.commit({ id: randomId() });
@@ -2370,8 +2364,8 @@ export async function openAmmoManager() {
           ${hiddenWeaponsHTML(new WeaponListVisibility(actor), rangedVisibilityEntries(actor,state), 'ranged', 'data-ammo-action')}
         </div>
 
-        <div class="gam-result" data-ammo-result aria-live="polite">${escapeHTML(uiState.result ?? "")}</div>
         <div class="gam-weapon-list">${cards}</div>
+        <div class="gam-result gam-ammo-status" data-ammo-result role="status" tabindex="0">${escapeHTML(uiState.result ?? "")}</div>
       </div>
     `;
   }
@@ -2453,8 +2447,7 @@ export async function openAmmoManager() {
         const configured = persistentState.weapons.find(weapon => weapon.id === weaponId);
         const configurationOnly = configured?.ammoUnconfigured === true;
         if (configurationOnly && !selectedBatteries.has(weaponId) && !(configured?.standaloneWeaponId && action === "fire-roll") && ["fire-roll", "special-fire-modes", "spend", "select-magazine", "top-up", "unload"].includes(action)) {
-          ui.notifications.warn(weaponText("NoMagazines"));
-          return { changed: false, managerState: persistentState, message: "" };
+          return { changed: false, managerState: persistentState, message: weaponText("NoMagazines") };
         }
         if (action === "fire-roll") {
           if (configured?.standaloneModeId === 'w6R_sr11lEsrygm0K') {

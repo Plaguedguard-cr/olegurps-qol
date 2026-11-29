@@ -13,7 +13,7 @@ export const CENTAUR_BODYPLAN = Object.freeze({
   id: "centaur",
   ggaBodyplan: "centaur",
   label: "Centaur",
-  image: "modules/olegurps-qol/assets/centaur.png",
+  image: "modules/olegurps-qol/assets/centaur.webp",
   aspectRatio: "941 / 1672",
   randomTable: {
     Eye: { roll: "-", penalty: -9, zoneId: "eye" },

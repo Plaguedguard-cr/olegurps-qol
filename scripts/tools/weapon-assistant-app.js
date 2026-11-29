@@ -159,7 +159,7 @@ export class WeaponAssistantApp extends ApplicationV2 {
     } catch (error) {
       if (button.isConnected) button.disabled = false;
       console.error("GURPS Ammo Manager:", error);
-      ui.notifications.error(moduleMessage(error));
+      this.setResult(moduleMessage(error));
     } finally { if (visibilityAction) this._visibilityBusy = false; }
   }
 }

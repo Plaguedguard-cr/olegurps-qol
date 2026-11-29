@@ -3,7 +3,7 @@
     "_id": "OQDamageMacro001",
     "name": "Урон",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/damage.png",
+    "img": "modules/olegurps-qol/assets/damage.webp",
     "command": "game.olegurpsQOL.damage.open();",
     "scope": "global",
     "ownership": {
@@ -31,7 +31,7 @@
     "_id": "OQLuckMacro00001",
     "name": "Удача",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/luck.png",
+    "img": "modules/olegurps-qol/assets/luck.webp",
     "command": "game.olegurpsQOL.luck.open();",
     "scope": "global",
     "ownership": {
@@ -59,7 +59,7 @@
     "_id": "OQMeleeAssist001",
     "name": "Помощник ближнего боя",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/melee-assistant.png",
+    "img": "modules/olegurps-qol/assets/melee-assistant.webp",
     "command": "game.olegurpsQOL.melee.open();",
     "scope": "global",
     "ownership": {
@@ -87,7 +87,7 @@
     "_id": "OQcritical000001",
     "name": "Критические результаты",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/critical-table.png",
+    "img": "modules/olegurps-qol/assets/critical-table.webp",
     "command": "game.olegurpsQOL.critical.open();",
     "scope": "global",
     "ownership": {
@@ -115,7 +115,7 @@
     "_id": "OQexplosion00001",
     "name": "Взрыв и осколки",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/explosion-and-fragmentation.png",
+    "img": "modules/olegurps-qol/assets/explosion-and-fragmentation.webp",
     "command": "game.olegurpsQOL.explosion.open();",
     "scope": "global",
     "ownership": {
@@ -143,7 +143,7 @@
     "_id": "OQfalling0000001",
     "name": "Падения и столкновения",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/falling.png",
+    "img": "modules/olegurps-qol/assets/falling.webp",
     "command": "game.olegurpsQOL.falling.open();",
     "scope": "global",
     "ownership": {
@@ -171,7 +171,7 @@
     "_id": "OQfirecontrol001",
     "name": "Огонь",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/fire-control.png",
+    "img": "modules/olegurps-qol/assets/fire-control.webp",
     "command": "game.olegurpsQOL.fireControl.open();",
     "scope": "global",
     "ownership": {
@@ -199,7 +199,7 @@
     "_id": "OQfright00000001",
     "name": "Проверка страха",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/fright-check.png",
+    "img": "modules/olegurps-qol/assets/fright-check.webp",
     "command": "game.olegurpsQOL.fright.open();",
     "scope": "global",
     "ownership": {
@@ -227,7 +227,7 @@
     "_id": "OQreaction000001",
     "name": "Реакция",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/reaction-roll.png",
+    "img": "modules/olegurps-qol/assets/reaction-roll.webp",
     "command": "game.olegurpsQOL.reaction.open();",
     "scope": "global",
     "ownership": {
@@ -255,7 +255,7 @@
     "_id": "OQshooting000001",
     "name": "Помощник стрельбы",
     "type": "script",
-    "img": "modules/olegurps-qol/assets/shooting-assistant.png",
+    "img": "modules/olegurps-qol/assets/shooting-assistant.webp",
     "command": "game.olegurpsQOL.ammo.open();",
     "scope": "global",
     "ownership": {

@@ -93,7 +93,7 @@ test('only the six supported skills and real numeric sheet levels are offered, i
 
 for (const [family, definition] of Object.entries(SOCIAL_SKILLS)) {
   for (const [total, outcome] of [[10,'success'],[15,'failure'],[18,'criticalFailure'],[3,'criticalSuccess']])
-    test(`${definition.name}: ${outcome} publishes one native roll and all four closed rule sections`, async () => {
+    test(`${definition.name}: ${outcome} publishes one native roll and the same two contest outcomes`, async () => {
       const fx = fixture(total), skill = listSocialSkills(fx.actor).find(s => s.family === family), before = JSON.stringify(fx.actor.system);
       const msg = await rollSocialSkill({actor: fx.actor, skillPath: skill.path, modifiers: {reaction: 2, skill: -1, situation: -1}, note: '<img onerror=bad>'}, fx.runtime);
       const saved = msg.flags['olegurps-qol'].socialSkillRoll;
@@ -106,8 +106,9 @@ for (const [family, definition] of Object.entries(SOCIAL_SKILLS)) {
       assert.match(msg.content, /Фактический исход проверки/); assert.match(msg.content, /Степень (успеха|провала)/);
       assert.doesNotMatch(msg.content, /Это результат только личной проверки/);
       const html = socialOutcomeHTML(family);
-      assert.equal((html.match(/<details\b/g) ?? []).length, 4); assert.doesNotMatch(msg.content, /<details\b[^>]*\bopen(?:\s|=|>)/);
-      assert.deepEqual([...html.matchAll(/<summary>([^<]+)<\/summary>/g)].map(m => m[1]), ['Успех','Провал','Критический провал','Критический успех']);
+      assert.deepEqual([...html.matchAll(/data-social-outcome="([^"]+)"/g)].map(m => m[1]), ['win','loss']);
+      assert.match(html,/Победа в состязании/); assert.match(html,/Поражение в состязании/);
+      assert.ok(msg.content.includes(html)); assert.doesNotMatch(html,/Will|<details\b/);
       assert.equal(JSON.stringify(fx.actor.system), before);
       const frozen = JSON.stringify(saved), frozenHTML = msg.content;
       fx.actor.name = 'Changed'; fx.actor.system.skills[skill.path.split('.').at(-1)].level = 30;
@@ -116,11 +117,17 @@ for (const [family, definition] of Object.entries(SOCIAL_SKILLS)) {
 }
 
 test('skill-specific rules preserve Diplomacy safety, Intimidation fear, Sex Appeal Very Good and applicability', () => {
-  assert.match(SOCIAL_SKILLS.diplomacy.failure, /лучшую/); assert.match(SOCIAL_SKILLS.diplomacy.criticalFailure, /сохраняется/);
-  assert.match(SOCIAL_SKILLS.intimidation.criticalSuccess, /проверки страха/); assert.match(SOCIAL_SKILLS.intimidation.criticalSuccess, /критическом провале его Will/);
-  assert.match(SOCIAL_SKILLS.intimidation.failure, /предварительного состязания Fast-Talk/);
-  assert.match(SOCIAL_SKILLS.sexAppeal.success, /Очень хорошую/); assert.match(SOCIAL_SKILLS.sexAppeal.failure, /одна попытка/);
-  assert.match(SOCIAL_SKILLS.savoirFaire.criticalFailure, /специализации/); assert.match(SOCIAL_SKILLS.streetwise.success, /преступного мира/);
+  assert.match(socialOutcomeHTML('diplomacy'), /лучшую из двух/);
+  assert.match(socialOutcomeHTML('intimidation'), /Fast-Talk.*Очень плохую.*проверка страха/);
+  assert.match(socialOutcomeHTML('sexAppeal'), /Очень хорошая реакция.*\n.*\n.*одна попытка/);
+  assert.match(socialOutcomeHTML('savoirFaire'), /Одна попытка на встречу/);
+  assert.match(socialOutcomeHTML('streetwise'), /Ничья считается поражением/);
+  for (const family of Object.keys(SOCIAL_SKILLS)) {
+    const en = socialOutcomeHTML(family,'en');
+    assert.match(en,/Win the contest/);
+    assert.match(en,/Lose the contest.*Bad reaction/);
+    assert.doesNotMatch(en,/Will|[А-Яа-я]/u);
+  }
 });
 
 test('PLAYER OWNER and GM use the same single-roll path; non-owner is rejected', async () => {
@@ -168,12 +175,13 @@ test('new workflow has no target selection, NPC/Actor writes, extra reaction rol
   assert.deepEqual(Object.keys(SOCIAL_MODIFIERS), ['reaction','skill','situation']);
 });
 
-test('Russian UI is identical under ru/en and the four collapsed explanations remain', async () => {
+test('The form stays Russian under ru/en and the two contest results are localized', async () => {
   const contents = [];
   for (const lang of ['ru','en']) {
     const fx = fixture(); fx.runtime.game.i18n = {lang};
     await openSocialReaction(fx.runtime); contents.push(fx.dialogs[0].content);
-    assert.equal((fx.messages[0].content.match(/data-social-outcome=/g) ?? []).length, 4);
+    assert.equal((fx.messages[0].content.match(/data-social-outcome=/g) ?? []).length, 2);
+    assert.match(fx.messages[0].content,lang==='ru'?/Победа в состязании/:/Win the contest/);
     assert.doesNotMatch(fx.dialogs[0].content, /class="hint"|data-social-hint/);
   }
   assert.equal(contents[0], contents[1]);

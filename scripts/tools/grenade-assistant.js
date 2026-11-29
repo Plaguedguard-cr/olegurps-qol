@@ -1,4 +1,4 @@
-import { HAND_GRENADES, UT_GRENADE_BODIES, resolveHandGrenade, utGrenadePayloads } from './grenade-catalog.js';
+import { HAND_GRENADES, UT_GRENADE_BODIES, grenadeTLLabel, resolveHandGrenade, utGrenadePayloads } from './grenade-catalog.js';
 import { GrenadeService, readGrenades, grenadeInventory, GRENADE_FLAG,grenadeActualPoint,grenadeActualPlace,grenadeReadyStep } from './grenade-service.js';
 import { grenadeSkills, grenadeCheck, grenadeRange } from './grenade-rules.js';
 import { grenText as t, escapeGrenade as esc } from './grenade-localization.js';
@@ -96,21 +96,26 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
     const allowed=p=>limit==null||limit===''||p.tl==null||p.tl<=Number(limit);
     const item=(value,name)=>`<button type="button" data-gren-action="choose" data-gren-value="${esc(value)}">${esc(name)}</button>`;
     const group=(label,rows)=>rows.length?`<strong>${esc(t(label))}</strong>${rows.join('')}`:'';
-    const last=recent.flatMap((s,i)=>{try{const p=resolveHandGrenade(s,catalogs);return allowed(p)&&matches(p.name)?[item('recent:'+i,p.name)]:[];}catch{return [];}});
-    const inv=grenadeInventory(actor()).filter(i=>matches(i.name)).map(i=>item('inventory:'+encodeURIComponent(JSON.stringify([i.weaponId,i.stockKey])),`${i.name} (${i.quantity})`));
-    const fixed=HAND_GRENADES.filter(p=>allowed(p)&&matches(p.name)).map(p=>item(p.id,p.name));
+    const label = profile => grenadeTLLabel(grenadeDisplayName(profile),profile);
+    const last=recent.flatMap((s,i)=>{try{const p=resolveHandGrenade(s,catalogs),name=label(p);return allowed(p)&&matches(name)?[item('recent:'+i,name)]:[];}catch{return [];}});
+    const inv=grenadeInventory(actor()).flatMap(i=>{
+      const name=grenadeTLLabel(i.name,HAND_GRENADES.find(p=>p.id===i.profileId));
+      return matches(name)?[item('inventory:'+encodeURIComponent(JSON.stringify([i.weaponId,i.stockKey])),`${name} (${i.quantity})`)]:[];
+    });
+    const fixed=HAND_GRENADES.filter(p=>allowed(p)&&matches(label(p))).map(p=>item(p.id,label(p)));
     if(filter){
       const preferred=Number.isInteger(Number(draft.tl))?Number(draft.tl):9,seen=new Set();
       for(const tl of [preferred,...[9,10,11,12].filter(n=>n!==preferred)])for(const body of UT_GRENADE_BODIES){
         if(limit!=null&&limit!==''&&tl>Number(limit))continue;
         for(const payload of utGrenadePayloads(catalogs,body.id,tl)){
           const key=body.id+':'+payload.id;if(seen.has(key))continue;seen.add(key);
-          const name=utBodyLabel(body)+' / '+utPayloadLabel(payload)+' (TL'+tl+')';if(matches(name)||matches(body.name+' '+payload.name))fixed.push(item('ut-choice:'+encodeURIComponent(JSON.stringify({bodyId:body.id,payloadId:payload.id,tl})),name));
+          const name=grenadeTLLabel(utBodyLabel(body)+' / '+utPayloadLabel(payload),{...payload,tl});
+          if(matches(name)||matches(body.name+' '+payload.name))fixed.push(item('ut-choice:'+encodeURIComponent(JSON.stringify({bodyId:body.id,payloadId:payload.id,tl})),name));
         }
       }
     }
     if(matches('UT ручные гранаты'))fixed.push(item('ut','UT – корпус и начинка'));
-    return `<details class="og-grenade-selector" data-gren-section="selector" ${expanded.has('selector')?'open':''}><summary>${esc(p?.name??t('Choose'))}</summary>
+    return `<details class="og-grenade-selector" data-gren-section="selector" ${expanded.has('selector')?'open':''}><summary>${esc(p?label(p):t('Choose'))}</summary>
       ${currentId?'Сначала завершите подготовку или отмените её.':`${input('search','Search','search')}<div class="og-grenade-options">${group('Recent',last)}${group('Inventory',inv)}${group('Catalog',fixed)}</div>`}</details>`;
   }
   function extraHTML(){
@@ -167,7 +172,7 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
     panel.innerHTML=`${check('theatre','Theatre')}
       <label>${esc(t('Actor'))}<select data-gren-field="actorId" ${event?'disabled':''}>${option('',t('NoActor'),draft.actorId)}${actors().map(a=>option(a.id,a.name,draft.actorId)).join('')}</select></label>
       ${selectorHTML(p)}
-      ${draft.id==='ut'&&!event?`<div class="og-grenade-ut"><label>${esc(t('UTBody'))}<select data-gren-field="bodyId">${UT_GRENADE_BODIES.map(b=>option(b.id,utBodyLabel(b),draft.bodyId)).join('')}</select></label>${input('tl','TL','number','min="9" max="12" step="1" title="'+esc(t('TLHint'))+'"')}<label class="og-grenade-ut-payload">${esc(t('Payload'))}<select data-gren-field="payloadId">${option('',t('None'),draft.payloadId)}${utGrenadePayloads(catalogs,draft.bodyId,Number(draft.tl)).map(p=>option(p.id,utPayloadLabel(p),draft.payloadId)).join('')}</select></label></div>${extraHTML()}`:''}
+      ${draft.id==='ut'&&!event?`<div class="og-grenade-ut"><label>${esc(t('UTBody'))}<select data-gren-field="bodyId">${UT_GRENADE_BODIES.map(b=>option(b.id,utBodyLabel(b)+' ('+t('TLByPayload')+')',draft.bodyId)).join('')}</select></label>${input('tl','TL','number','min="9" max="12" step="1" title="'+esc(t('TLHint'))+'"')}<label class="og-grenade-ut-payload">${esc(t('Payload'))}<select data-gren-field="payloadId">${option('',t('None'),draft.payloadId)}${utGrenadePayloads(catalogs,draft.bodyId,Number(draft.tl)).map(p=>option(p.id,grenadeTLLabel(utPayloadLabel(p),{...p,tl:p.min_tl,tlRange:typeof p.max_tl==='number'&&p.max_tl>p.min_tl?[p.min_tl,p.max_tl]:undefined}),draft.payloadId)).join('')}</select></label></div>${extraHTML()}`:''}
       ${p?`<div class="og-grenade-profile"><div>${esc(p.primary??(p.blast?scalar(p.blast)+' ex':'Особый эффект'))}${p.fragments?' | Осколки: '+esc(scalar(p.fragments)):''}${p.radius!=null?' | Радиус: '+p.radius+' ярд.':''}</div>
         <div>${esc(t('FuzeReady'))}: ${event?.fuse.ready??p.ready} Ready · ${esc(t('Fuse'))}: ${esc(grenadeDelayText(p))}</div>
         ${section('profile','Properties',grenadeProfileHTML(p))}</div>`:''}

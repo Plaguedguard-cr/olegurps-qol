@@ -1,8 +1,29 @@
 import {WEAPON_MASS_DATA as facts} from './weapon-mass-data.js';
-export const weaponMassFact = id => facts.weapons[id]??null;
-export const feedMassFact = id => facts.feeds[id]??null;
+// UT112 and UT135 give the loaded weapon and complete reload independently of WPS.
+const needlerBodySources = {
+ eaKKqA3JDOSwqXunj: 0.7, // UT140: 1 - 0.3
+ eZIgsL6BKq0KLALZe: 0.07, // UT140: 0.1 - 0.03
+ eB9Bq0xHRY0y5RJCm: 0.07 // UT142: 0.1 - 0.03, includes the B cell
+};
+export function weaponMassFact(id) {
+ const fact=facts.weapons[id];
+ if(!fact||!Object.hasOwn(needlerBodySources,id))return fact??null;
+ return {...fact,baseLb:needlerBodySources[id],complete:true,status:'DERIVED_CONFIRMED_RULE',
+  formula:'published loaded weight - published complete reload',reason:'',
+  included:{...fact.included,ammunition:'EXCLUDED_FROM_BASE',standardFeed:'EXCLUDED_FROM_BASE'}};
+}
+export function feedMassFact(id) {
+ const fact=facts.feeds[id];
+ if(fact?.book==='UT'&&fact.pages.includes(143)&&fact.emptyLb===0&&!fact.fixed)
+  return {...fact,emptyLb:null,status:'UNDETERMINED',reason:'UT143: округлённая масса полного магазина совпадает с суммой WPS; отдельная тара не опубликована.'};
+ return fact??null;
+}
 export const ammunitionMassFact = (book,id) => facts.ammo[book+':'+id]??null;
-export const variantMassFact = (book,id) => facts.variants[book+':'+id]??null;
+export function variantMassFact(book,id) {
+ if(book==='ut'&&id==='ut_biochemical_aerosol')return {book:'UT',pages:[135,153],category:'A',factor:1,
+  status:'SOURCE_NOMINAL_WPS',reason:'UT135/153: готовый боеприпас учитывается по WPS. Дозы меняют цену и эффект; отдельный вес состава не указан.'};
+ return facts.variants[book+':'+id]??null;
+}
 export const feedReferenceMassFact = id => facts.feedReferences[id]??null;
 export function projectAmmoMass(book,record){return record?{...record,mass:ammunitionMassFact(book,record.id)}:record;}
 export function projectWeaponMass(book,data){

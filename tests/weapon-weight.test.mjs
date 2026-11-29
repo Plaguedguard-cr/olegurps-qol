@@ -49,4 +49,54 @@ test('manual stale form cannot overwrite a newer per-component record',async()=>
 test('negative and malformed legacy quantities remain incomplete without writes',()=>{for(const count of [-1,1.5,'25']){const {w,read}=fixture();w.ammunitionInventory.magazines[0].rounds=count;assert.equal(read().complete,false);}});
 test('UAW secondary integral feed is normalized independently of its primary mode',()=>{assert.equal(data.feeds.WRvS5pz3LMCzqQyiZ.fixed,true);assert.equal(data.feeds.WRvS5pz3LMCzqQyiZ.emptyLb,0);assert.equal(data.feeds.WRvS5pz3LMCzqQyiZ.publishedReloadLb,.75);});
 test('historical accessory sources separate a can from its belt and preserve ambiguous constructions',()=>{const ref=name=>Object.values(data.feedReferences).find(r=>r.name===name);near(ref('Browning M2HB, .50 Browning 100-round can').emptyLb,4.4);near(ref('FN MINIMI, 5.56x45mm 200-round plastic can').emptyLb,.6);near(ref('Izhmash AK-47, 7.62x39mm 75-round drum magazine').emptyLb,4.6-75*.036);assert.equal(ref('Bergmann MP18/I, 9x19mm 32-round magazine').emptyLb,null);assert.equal(ref('Mauser Gew98, 7.92x57mm 5-round stripper clip').emptyLb,null);});
-test('weight controls and manual editor remain Russian under ru and en, with source reasons kept out of UI',async()=>{globalThis.foundry={applications:{api:{ApplicationV2:class{constructor(){this.id='qa';}}}}};const {WeaponWeightApp,weaponWeightControls}=await import('../scripts/tools/weapon-weight-app.js');const {actor}=fixture();globalThis.OleGURPSQOL={catalogs};for(const lang of ['ru','en']){game.i18n={lang};const controls=weaponWeightControls(actor,'standalone:instance'),html=await new WeaponWeightApp(actor,'standalone:instance')._renderHTML();assert.match(controls,/Учитывать вес/);assert.match(html,/Заменить массу компонента/);assert.doesNotMatch(html,/published|reload|nominal|Current logical|Integral loading/);}});
+test('weight controls and manual editor remain Russian under ru and en, with source reasons kept out of UI',async()=>{
+  globalThis.foundry={applications:{api:{ApplicationV2:class{constructor(){this.id='qa';}}}}};
+  const {WeaponWeightApp,weaponWeightControls}=await import('../scripts/tools/weapon-weight-app.js');
+  const {actor}=fixture();
+  globalThis.OleGURPSQOL={catalogs};
+  game.settings={get:(_scope,key)=>key==='weaponWeightEnabled'?true:undefined};
+  try {
+    for(const lang of ['ru','en']){
+      game.i18n={lang};
+      const controls=weaponWeightControls(actor,'standalone:instance');
+      const html=await new WeaponWeightApp(actor,'standalone:instance')._renderHTML();
+      assert.match(controls,/Учитывать вес/);
+      assert.match(html,/Заменить массу компонента/);
+      assert.doesNotMatch(html,/published|reload|nominal|Current logical|Integral loading/);
+    }
+  } finally {delete game.settings;}
+});
+test('the personal setting hides both card controls and restores the stored backpack selection',async()=>{
+  const {weaponWeightControls}=await import('../scripts/tools/weapon-weight-app.js');
+  const {actor}=fixture(),id='standalone:instance';
+  await setWeaponBackpack(actor,id,false);
+  const before=structuredClone(actor.flags),values={gm:true,owner:false};
+  game.settings={get:(_scope,key)=>key==='weaponWeightEnabled'?values[game.user.id]:undefined};
+  try {
+    for(const actionAttribute of ['data-ammo-action','data-melee-action']){
+      game.user={id:'owner'};
+      assert.equal(weaponWeightControls(actor,id,{actionAttribute}),'');
+      game.user={id:'gm'};
+      const visible=weaponWeightControls(actor,id,{actionAttribute});
+      assert.match(visible,new RegExp(actionAttribute+'="weight-backpack"'));
+      assert.match(visible,/aria-pressed="false"/);
+      assert.match(visible,/class="gam-weight-value"[^>]+>12,74 lb/);
+    }
+    assert.deepEqual(actor.flags,before);
+  } finally {game.user=user;delete game.settings;}
+});
+test('changing the weight setting refreshes the open token-backed ranged manager and actor-backed window',async()=>{
+  const {refreshWeaponWeightActors}=await import('../scripts/tools/weapon-weight-gga.js');
+  const {actor}=fixture(),calls=[];
+  const base=globalThis.foundry.applications.api.ApplicationV2;
+  const melee=Object.assign(new base(),{actor,rendered:true,render:options=>calls.push(['melee',options])});
+  const ranged={token:{actor},rendered:true,async refreshContent(){calls.push(['ranged']);}};
+  const closed={token:{actor},rendered:false,async refreshContent(){assert.fail('closed manager refreshed');}};
+  actor.prepareData=()=>calls.push(['prepare']);
+  game.actors={contents:[actor]};
+  globalThis.foundry.applications.instances=new Map([['ranged',ranged],['closed',closed],['melee',melee]]);
+  try {
+    refreshWeaponWeightActors();
+    assert.deepEqual(calls,[['prepare'],['ranged'],['melee',{force:false}]]);
+  } finally {delete game.actors;delete globalThis.foundry.applications.instances;}
+});

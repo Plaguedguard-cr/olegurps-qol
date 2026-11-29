@@ -10,7 +10,7 @@ function buildPreparationStatusEffects(type) {
   return [1, 2, 3].map(bonus => ({
     id: `${MODULE_ID}-${type}-${bonus}`,
     name: `${label} +${bonus}`,
-    img: `modules/${MODULE_ID}/assets/status-effects/${icon}${bonus}.png`,
+    img: `modules/${MODULE_ID}/assets/status-effects/${icon}${bonus}.webp`,
     order: 1,
     changes: []
   }));

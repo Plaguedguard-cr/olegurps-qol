@@ -8,6 +8,8 @@ export const FALL_PRESETS = Object.freeze({
   streamlined: { label: 'Человек – ногами или головой вниз', optionLabel: 'Вертикально (100)', terminal: 100 },
   dense: { label: 'Плотный или обтекаемый предмет', optionLabel: 'Плотный предмет (200)', terminal: 200 }
 });
+// B431 classifies ordinary soil as hard. Earth-normal atmosphere and gravity use the B431 baseline.
+export const EARTH_FALL_PRESET = Object.freeze({gravity: 1, pressure: 1, hardSurface: true, breakable: false});
 export const FALL_COLLISION_DEFAULTS = Object.freeze({
   gravity: .138, pressure: 1, height: 19, hp: 10, fallType: 'normal', customTerminal: 120,
   hardSurface: true, acrobatics: false, breakable: false, barrierHp: 10, barrierDr: 0,

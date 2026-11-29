@@ -13,7 +13,7 @@ export const BODYPLAN_DEFINITIONS = Object.freeze({
   humanoid: {
     id: "humanoid",
     label: "Humanoid",
-    image: "modules/olegurps-qol/assets/humanoid-zone.png",
+    image: "modules/olegurps-qol/assets/humanoid-zone.webp",
     aspectRatio: "941 / 1672",
     randomTable: {
       Eye: { roll: "-", penalty: -9, zoneId: "eye" },

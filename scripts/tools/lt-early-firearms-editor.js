@@ -123,6 +123,6 @@ export async function handleLTEarlyAction(app,operation,button){
   else if(action==='install')await tx('install',{magazineId,readyConfirmed:app.ui.ltEarlyReady===true});
   else throw Error('Неизвестная операция с ранним огнестрелом.');
   app.ui.message='';app.ui.ltEarlyReady=false;await app.onUpdate?.(await app.service.loadState());
- }catch(error){app.ui.message=error.message;globalThis.ui?.notifications?.error?.(error.message);}
+ }catch(error){app.ui.message=error.message;}
  finally{app.busy=false;await app.refresh({capture:false});}return true;
 }

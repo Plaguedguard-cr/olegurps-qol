@@ -2,7 +2,7 @@ export const WINGED_QUADRUPED_BODYPLAN = Object.freeze({
   id: "winged-quadruped",
   ggaBodyplan: "quadrupedWinged",
   label: "Winged Quadruped",
-  image: "modules/olegurps-qol/assets/winged-quadruped.png",
+  image: "modules/olegurps-qol/assets/winged-quadruped.webp",
   aspectRatio: "1087 / 1447",
   randomTable: {
     Eye: { roll: "-", penalty: -9, zoneId: "eye" },

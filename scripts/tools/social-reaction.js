@@ -4,49 +4,36 @@ import {installViewportBounds} from './application-viewport.js';
 // Basic Set 4e: B187, B195, B202, B218-219, B223, B345, B347-348, B359.
 // These are explanations for the GM, never an NPC or contest resolver.
 export const SOCIAL_SKILLS = Object.freeze({
-  diplomacy: {
-    name: 'Diplomacy', aliases: ['Дипломатия'], source: 'B187',
-    success: 'Успешная проверка помогает оценить последствия переговоров или выбрать подход. При влиянии ведущий разрешает состязание и сравнивает обычную реакцию с результатом Diplomacy, выбирая лучшую (B187, B359).',
-    failure: 'Провал личной проверки не определяет реакцию НИП. Для Diplomacy ведущий использует лучшую из обычной реакции и результата влияния: неудачная попытка не ухудшает обычную реакцию (B187, B359).',
-    criticalFailure: 'Критический провал Diplomacy: неблагоприятное осложнение определяет ведущий (B348). Правило выбора лучшей реакции сохраняется; отдельный фиксированный штраф реакции за критический провал не задан (B187, B359).',
-    criticalSuccess: 'Критический успех Diplomacy: особую пользу определяет ведущий (B347). Итог влияния разрешается вручную с сохранением правила лучшей реакции; автоматическая реакция «Отличная» не назначается (B187, B359).'
-  },
-  fastTalk: {
-    name: 'Fast-Talk', aliases: ['Заговаривание'], source: 'B195',
-    success: 'Fast-Talk склоняет к быстрому решению вопреки здравому смыслу. Если ведущий установит победу в состязании влияния, реакция будет «Хорошая»; один успех личного броска ещё не определяет победителя (B195, B359).',
-    failure: 'Если ведущий установит ничью или поражение в состязании Fast-Talk, неуклюжая манипуляция вызывает «Плохую» реакцию. Это не автоматическое следствие одного проваленного личного броска (B195, B348, B359).',
-    criticalFailure: 'Критический провал Fast-Talk: особенно неблагоприятное последствие обмана определяет ведущий (B348). Дополнительная фиксированная категория реакции или обязательное наказание не установлены (B195, B359).',
-    criticalSuccess: 'Критический успех Fast-Talk: особенно удачный результат убеждения определяет ведущий (B347). Навык рассчитан на быстрое решение, а не длительное притворство; критический результат не подменяет ручное разрешение влияния (B195, B359).'
-  },
-  intimidation: {
-    name: 'Intimidation', aliases: ['Запугивание'], source: 'B202',
-    success: 'При победе в состязании Intimidation даёт «Хорошую» реакцию, но конкретное поведение определяет ведущий: согласие не обязательно означает страх или преданность. Unfazeable делает запугивание невозможным (B202, B359).',
-    failure: 'Ничья или поражение во влиянии обычно дают «Плохую» реакцию. При притворном запугивании провал или ничья предварительного состязания Fast-Talk автоматически срывают попытку и дают «Очень плохую» реакцию; эту отдельную процедуру разрешает ведущий (B202, B359).',
-    criticalFailure: 'Критический провал Intimidation: особенно неблагоприятное последствие угроз определяет ведущий (B348). Он сам по себе не назначает «Очень плохую» реакцию: специальное правило притворного запугивания связано с предварительным Fast-Talk (B202, B359).',
-    criticalSuccess: 'Критический успех Intimidation требует от запугиваемого проверки страха в дополнение к остальным результатам влияния. То же требуется при критическом провале его Will. Проверку страха и последствия разрешает ведущий вручную; макрос её не бросает (B202).'
-  },
-  savoirFaire: {
-    name: 'Savoir-Faire', aliases: ['Этикет'], source: 'B218',
-    success: 'В подходящей субкультуре успех Savoir-Faire позволяет вести себя без неловкости и распознавать притворяющихся высокопоставленными. При использовании для влияния победа в состязании даёт «Хорошую» реакцию; разрешается вручную, один бросок на встречу (B218, B359).',
-    failure: 'Успех в соблюдении этикета не достигнут; последствия нарушения принятого кода зависят от субкультуры и ведущего. Если это влияние, ничья или поражение в состязании дают «Плохую» реакцию (B218, B359).',
-    criticalFailure: 'Критический провал Savoir-Faire: особенно неблагоприятное социальное осложнение определяет ведущий с учётом специализации и норм группы. Фиксированное наказание, потеря статуса или особая категория реакции не назначаются (B218, B348).',
-    criticalSuccess: 'Критический успех Savoir-Faire: особенно благоприятный результат соблюдения норм выбранной субкультуры определяет ведущий. Автоматического повышения статуса или ранга нет; исход влияния остаётся за ведущим (B218, B347, B359).'
-  },
-  sexAppeal: {
-    name: 'Sex Appeal', aliases: ['Сексапильность', 'Сексуальная привлекательность'], source: 'B219',
-    success: 'Sex Appeal применим к тому, кого привлекают представители вашего пола. Победа во влиянии даёт «Очень хорошую» реакцию вместо «Хорошей»; это не автоматический результат одного успеха проверки (B219, B359).',
-    failure: 'При ничьей или поражении в состязании Sex Appeal неудачная манипуляция даёт «Плохую» реакцию. Обычно разрешена одна попытка на человека; новую спустя несколько недель может разрешить ведущий (B219, B359).',
-    criticalFailure: 'Критический провал Sex Appeal: особенно неблагоприятное последствие неудачного соблазнения определяет ведущий. Фиксированное принуждение, изменение влечения или дополнительная категория реакции не заданы; ограничение повторных попыток сохраняется (B219, B348).',
-    criticalSuccess: 'Критический успех Sex Appeal: особую пользу определяет ведущий. При победе во влиянии действует «Очень хорошая» реакция; автоматическая влюблённость, согласие на любые действия или изменение влечения не назначаются (B219, B347, B359).'
-  },
-  streetwise: {
-    name: 'Streetwise', aliases: ['Знание улиц', 'Уличное чутьё'], source: 'B223',
-    success: 'Streetwise помогает найти незаконные занятия, продажных чиновников и контакты преступного мира. В подходящей среде победа в состязании влияния даёт «Хорошую» реакцию; сведения и контакты описывает ведущий (B223, B359).',
-    failure: 'Нужные сведения или новые связи не получены. Если Streetwise использован для влияния в преступной среде или опасном районе, ничья или поражение в состязании дают «Плохую» реакцию (B223, B359).',
-    criticalFailure: 'Критический провал Streetwise: особенно неблагоприятное осложнение при поиске связей или общении в преступной среде определяет ведущий. Автоматическое нападение, арест или иной фиксированный эффект не задан (B223, B348).',
-    criticalSuccess: 'Критический успех Streetwise: особенно полезный результат поиска сведений или новых связей определяет ведущий. Постоянное преимущество Contact автоматически не появляется; влияние разрешается ведущим (B223, B347, B359).'
-  }
+  diplomacy: { name: 'Diplomacy', aliases: ['Дипломатия'], source: 'B187' },
+  fastTalk: { name: 'Fast-Talk', aliases: ['Заговаривание'], source: 'B195' },
+  intimidation: { name: 'Intimidation', aliases: ['Запугивание'], source: 'B202' },
+  savoirFaire: { name: 'Savoir-Faire', aliases: ['Этикет'], source: 'B218' },
+  sexAppeal: { name: 'Sex Appeal', aliases: ['Сексапильность', 'Сексуальная привлекательность'], source: 'B219' },
+  streetwise: { name: 'Streetwise', aliases: ['Знание улиц', 'Уличное чутьё'], source: 'B223' }
 });
+
+const INFLUENCE_TEXT = {
+  ru: {
+    win: 'Победа в состязании', loss: 'Поражение в состязании',
+    good: 'Хорошая реакция.', veryGood: 'Очень хорошая реакция.', bad: 'Плохая реакция.',
+    tie: 'Ничья считается поражением.',
+    diplomacy: 'Применяется вне боя. Ведущий отдельно бросает обычную реакцию и выбирает лучшую из двух.',
+    intimidation: 'При блефе ничья или поражение в предварительном состязании Fast-Talk дают Очень плохую реакцию и срывают попытку. При критическом успехе запугивающего или критическом провале цели требуется проверка страха. Unfazeable исключает запугивание.',
+    savoirFaire: 'Только в рамках подходящей субкультуры. Одна попытка на встречу.',
+    sexAppeal: 'Только если цель может испытывать влечение. Обычно одна попытка на цель.',
+    streetwise: 'При общении в преступной среде или неблагополучном районе.'
+  },
+  en: {
+    win: 'Win the contest', loss: 'Lose the contest',
+    good: 'Good reaction.', veryGood: 'Very Good reaction.', bad: 'Bad reaction.',
+    tie: 'A tie counts as a loss.',
+    diplomacy: 'Applies outside combat. The GM rolls a regular reaction separately and uses the better result.',
+    intimidation: 'When bluffing, a tie or loss in the preliminary Fast-Talk contest gives a Very Bad reaction and ends the attempt. A critical success by the intimidator or a critical failure by the subject calls for a Fright Check. Unfazeable prevents intimidation.',
+    savoirFaire: 'Only within the relevant subculture. One attempt per encounter.',
+    sexAppeal: 'Only if the subject could be attracted to you. Usually one attempt per subject.',
+    streetwise: 'Applies in the underworld or in a rough neighborhood.'
+  }
+};
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[char]);
@@ -97,10 +84,14 @@ export function classifySocialRoll(total, effectiveSkill) {
   return {total, effectiveSkill, margin, criticalSuccess, criticalFailure, success, outcome, label, degree};
 }
 
-export function socialOutcomeHTML(family) {
+export function socialOutcomeHTML(family, language = 'ru') {
   const skill = SOCIAL_SKILLS[family];
-  return `<div class="oq-social-outcomes">${[['success', 'Успех'], ['failure', 'Провал'], ['criticalFailure', 'Критический провал'], ['criticalSuccess', 'Критический успех']]
-    .map(([key, title]) => `<details class="olegurps-chat-details" data-social-outcome="${key}"><summary>${title}</summary><p>${escape(skill[key])}</p></details>`).join('')}</div>`;
+  const text = INFLUENCE_TEXT[language] ?? INFLUENCE_TEXT.ru;
+  return `<div class="oq-social-outcomes">
+    <p data-social-outcome="win"><strong>${text.win}:</strong> ${family === 'sexAppeal' ? text.veryGood : text.good}</p>
+    <p data-social-outcome="loss"><strong>${text.loss}:</strong> ${text.bad}</p>
+    <p>${text.tie} ${text[family] ?? ''} (B359, ${skill.source})</p>
+  </div>`;
 }
 
 export async function rollSocialSkill({actor, skillPath, expectedSkill, modifiers = {}, note = ''}, runtime = globalThis) {
@@ -123,7 +114,7 @@ export async function rollSocialSkill({actor, skillPath, expectedSkill, modifier
     <p>Итоговый уровень: <strong>${effectiveSkill}</strong></p>
     <details class="olegurps-chat-details"><summary>Модификаторы: ${signed(modifier)}</summary><p>Уровень из чарника: ${skill.level}</p>${Object.entries(values).map(([key, value]) => `<p>${SOCIAL_MODIFIERS[key]}: ${signed(value)}</p>`).join('')}${snapshot.note ? `<p>${escape(snapshot.note)}</p>` : ''}</details>
     ${await roll.render()}<p><strong>Фактический исход проверки: ${snapshot.label}</strong></p><p>${snapshot.degree}</p>
-    ${socialOutcomeHTML(skill.family)}</div>`;
+    ${socialOutcomeHTML(skill.family, runtime.game.i18n?.lang)}</div>`;
   const data = {user: runtime.game.user.id, speaker: runtime.ChatMessage.getSpeaker({actor}), rolls: [roll], content,
     sound: runtime.CONFIG?.sounds?.dice, flags: {'olegurps-qol': {socialSkillRoll: snapshot}}};
   applyMessageMode(runtime.ChatMessage, data, runtime.game);

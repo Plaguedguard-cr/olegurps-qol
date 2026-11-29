@@ -1,6 +1,7 @@
-import { FALL_PRESETS, ANGLES, COLLISION_MODES, asBool,
+import { FALL_PRESETS, EARTH_FALL_PRESET, ANGLES, COLLISION_MODES, asBool,
   fallCollisionSettings, calculateFall, calculateCollision } from './fall-collision-rules.js';
 import { fallCollisionMessage } from './fall-collision-presentation.js';
+import { moduleText } from '../localization.js';
 
 export const FALL_FLAG_SCOPE = 'world', FALL_FLAG_KEY = 'gurpsFallDamageMacro';
 const TITLE = 'Падения и столкновения';
@@ -27,6 +28,7 @@ export function fallingContent(v) {
   </div>
   <input type="hidden" name="tab" value="${v.tab}">
   <section data-fc-panel="fall" id="oq-fc-panel-fall" role="tabpanel" aria-labelledby="oq-fc-tab-fall">
+    <div class="oq-fall-row"><span>${moduleText('OleGURPS.Fix13.Preset')}</span><button type="button" data-fc-earth>${moduleText('OleGURPS.Fix13.Earth')}</button></div>
     ${field('height', 'Высота падения, ярды', v.height)}${field('hp', 'HP падающего объекта', v.hp, { min: '.000001' })}
     ${field('gravity', 'Гравитация, G', v.gravity)}${field('pressure', 'Атмосферное давление, атм.', v.pressure)}
     <p class="oq-fall-hint">0 атм. – вакуум: конечная скорость не ограничена. Вводите полные HP объекта.</p>
@@ -65,6 +67,14 @@ export function mountFallingDialog(root, previous) {
     for (const el of root.querySelectorAll('input:not([type=hidden]),select')) el.disabled = Boolean(el.closest('[hidden]'));
   };
   for (const b of root.querySelectorAll('[data-fc-tab]')) b.addEventListener('click', () => { get('tab').value = b.dataset.fcTab; update(); });
+  root.querySelector('[data-fc-earth]')?.addEventListener('click', () => {
+    for (const [name, value] of Object.entries(EARTH_FALL_PRESET)) {
+      const field = get(name);
+      if (field.type === 'checkbox') field.checked = value;
+      else field.value = String(value);
+    }
+    update();
+  });
   root.addEventListener('change', update);
   update();
   return () => {

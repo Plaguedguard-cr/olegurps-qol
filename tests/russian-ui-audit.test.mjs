@@ -19,13 +19,19 @@ test("own damage selector localizes tooltips without altering native damage type
     assert.equal(tables.woundModifiers.cr.label,"Crushing");assert.equal(game.i18n,native);assert.equal(native.lang,"en");
   }finally{globalThis.GURPS=oldGurps;globalThis.game=oldGame;}
 });
-test("all ten exported macros translate only their names and preserve IDs, commands and permissions",()=>{
+test("all ten exported macros keep their legacy behavior and use WebP artwork",()=>{
   const before=JSON.parse(fs.readFileSync("tests/fixtures/module-macro-contract.json","utf8"));
   const after=JSON.parse(fs.readFileSync("data/macros/olegurps-macros.json","utf8"));
   assert.equal(after.length,10);assert.equal(Object.keys(macroLabels).length,10);
   for(let i=0;i<before.length;i++){
     const {name,...data}=after[i];
-    assert.deepEqual(data,before[i]);assert.equal(name,macroLabels[data._id]);assert.match(name,/[\u0400-\u04ff]/);
+    const {img: legacyImage, ...legacyData}=before[i];
+    const {img, ...currentData}=data;
+    assert.deepEqual(currentData,legacyData);
+    assert.match(legacyImage,/\.png$/);
+    assert.equal(img,legacyImage.replace(/\.png$/,".webp"));
+    assert.ok(fs.existsSync(legacyImage.replace("modules/olegurps-qol/","")));
+    assert.equal(name,macroLabels[data._id]);assert.match(name,/[\u0400-\u04ff]/);
   }
 });
 test("legacy chat localization visits only owned sections and preserves native GGA nodes", () => {

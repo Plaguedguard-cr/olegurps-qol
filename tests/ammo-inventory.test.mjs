@@ -413,20 +413,20 @@ test("external installation refreshes the open window without transferring or co
   await app.close();
 });
 
-test("successful management is silent while errors remain visible and notify", async () => {
+test("successful management and errors use the inline status without global notices", async () => {
   const fx = fixture(inventory()), app = new AmmoManagementApp({ actor: fx.actor, weaponId: "weapon" });
   app.refresh = async () => {};
   app.ui.message = "old error";
   await app._operate("add-magazines", { capacity: 30, amount: 1 });
-  assert.equal(app.ui.message, "");
+  assert.equal(app.ui.message, ammoWindowText("Changed", "ru"));
   const original = globalThis.ui.notifications.error;
   let notified;
   globalThis.ui.notifications.error = message => { notified = message; };
   try {
     await app._operate("unload", { magazineId: fx.state.weapons[0].ammunitionInventory.magazines[0].id, amount: 1 });
     assert.ok(app.ui.message);
-    assert.equal(notified, app.ui.message);
-    assert.notEqual(notified, ammoWindowText("Changed", "ru"));
+    assert.equal(notified, undefined);
+    assert.notEqual(app.ui.message, ammoWindowText("Changed", "ru"));
   } finally { globalThis.ui.notifications.error = original; }
 });
 
