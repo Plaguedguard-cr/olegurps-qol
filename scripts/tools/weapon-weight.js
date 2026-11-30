@@ -138,6 +138,16 @@ export function calculateWeaponWeight(actor,{catalogs=globalThis.OleGURPSQOL?.ca
  const groups=collect(actor,catalogs).map(g=>resolveGroup(actor,g,settings));
  return {unit:'lb',enabled:settings.enabled,knownLb:groups.reduce((sum,g)=>sum+g.contributionLb,0),complete:groups.filter(g=>g.included).every(g=>g.complete),groups};
 }
-export function weaponWeightPresentation(actor,id,options){return calculateWeaponWeight(actor,options).groups.find(g=>g.id===id)??{id,atoms:[],knownLb:0,complete:false,backpack:readWeaponWeightState(actor,id).backpack!==false};}
+export function weaponWeightPresentation(actor,id,options){return calculateWeaponWeight(actor,options).groups.find(g=>g.id===id)??missingWeaponWeight(actor,id);}
+function missingWeaponWeight(actor,id){return {id,atoms:[],knownLb:0,complete:false,backpack:readWeaponWeightState(actor,id).backpack!==false};}
+export function weaponWeightCardLookup(actor){
+ const settings=weightSettings();
+ let groups;
+ return id=>{
+  if(!settings.enabled)return null;
+  groups??=new Map(calculateWeaponWeight(actor,{settings}).groups.map(group=>[group.id,group]));
+  return groups.get(id)??missingWeaponWeight(actor,id);
+ };
+}
 export const formatWeaponWeight=g=>!g.knownLb&&!g.complete ? '– lb' :
  new Intl.NumberFormat('ru-RU',{maximumFractionDigits:4}).format(g.knownLb)+(g.complete?'':'+')+' lb';

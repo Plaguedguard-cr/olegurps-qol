@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          git archive --format=zip --output="dist/${{ steps.metadata.outputs.archive }}" HEAD module.json scripts templates styles data assets lang packs README.md
+          git archive --format=zip --output="dist/${{ steps.metadata.outputs.archive }}" HEAD module.json scripts templates styles data/catalogs data/macros assets lang packs
           cp module.json dist/module.json
           node .github/scripts/validate-release.mjs dist/module.json
 
@@ -56,7 +56,7 @@ jobs:
           grep -q "^packs/macros/" dist/archive-entries.txt
           grep -q "^assets/" dist/archive-entries.txt
 
-          if grep -Eq '(^|/)(\.git|\.github|node_modules|dist|release)(/|$)|^(tests|docs|performance|tools)(/|$)|(^|/)AGENTS\.md$|\.(bak|backup|tmp)$|~$' dist/archive-entries.txt; then
+          if grep -Eq '(^|/)(\.git|\.github|node_modules|dist|release|audits)(/|$)|^(tests|docs|performance|tools)(/|$)|(^|/)(AGENTS\.md|README\.md|LOCK|LOG(\.old)?)$|\.(bak|backup|tmp|log|tap)$|~$' dist/archive-entries.txt; then
             echo "Development-only files found in release archive"
             exit 1
           fi
@@ -73,6 +73,7 @@ jobs:
           body_path: docs/releases/v${{ steps.metadata.outputs.version }}.md
           generate_release_notes: true
           make_latest: true
+          fail_on_unmatched_files: true
           files: |
             dist/module.json
             dist/${{ steps.metadata.outputs.archive }}

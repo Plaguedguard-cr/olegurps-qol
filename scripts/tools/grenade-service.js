@@ -4,6 +4,7 @@ import { grenadeSkills, grenadeRange, grenadeCheck, grenadeScatter, grenadeLandi
 import { HAND_GRENADES, resolveHandGrenade } from './grenade-catalog.js';
 import { applyInventoryOperation, validateInventory } from './ammo-inventory.js';
 import {canonicalizeGrenadeChat} from './ut-nomenclature.js';
+import {touchesDocumentPath} from './document-changes.js';
 
 export const GRENADE_FLAG='handGrenades';
 export const grenadeActualPoint=event=>event.correction?event.correction.landing:event.defense?event.defense.landing:event.landing??null;
@@ -34,14 +35,17 @@ export function grenadeReadyStep(event){
   }
   return {kind:'arming-ready',done:event.armingReady??0,total:event.fuse.ready};
 }
-function clockSync(state,runtime) {
-  const next=context(runtime),old=state.clock;
+function nextGrenadeClock(old,runtime) {
+  const next=context(runtime);
   // GURPS rounds last one second. Changes of combatant within a round add nothing.
   const elapsed=next.combat ? next.combat===old.combat?Math.max(0,next.round-old.round):0 : old.combat?0:Math.max(0,next.world-old.world);
-  state.clock={elapsed:old.elapsed+elapsed,...next,
+  return {elapsed:old.elapsed+elapsed,...next,
     world:next.combat===old.combat?Math.max(old.world,next.world):next.world,
     round:next.combat&&next.combat===old.combat?Math.max(old.round,next.round):next.round};
 }
+function clockSync(state,runtime) {state.clock=nextGrenadeClock(state.clock,runtime);}
+const canDetonate=(event,elapsed)=>['armed','waiting'].includes(event.state)&&Number.isFinite(event.dueAt)&&event.dueAt<=elapsed;
+const sameClock=(a,b)=>a.elapsed===b.elapsed&&a.world===b.world&&a.combat===b.combat&&a.round===b.round;
 function setDetonation(event,state,reason) {
   if(event.detonation)return false;
   if(!['armed','waiting'].includes(event.state))throw Error('Сначала взведите и примените гранату.');
@@ -51,7 +55,7 @@ function setDetonation(event,state,reason) {
     place:held?'В руке персонажа':grenadeActualPlace(event)||'Место не установлено'};
   return true;
 }
-function due(state) { for(const event of state.events)if(['armed','waiting'].includes(event.state)&&Number.isFinite(event.dueAt)&&event.dueAt<=state.clock.elapsed)setDetonation(event,state,'time'); }
+function due(state) { for(const event of state.events)if(canDetonate(event,state.clock.elapsed))setDetonation(event,state,'time'); }
 export function grenadeInventory(actor) {
   const resources=actor?.getFlag('world','gurpsAmmoManager');
   return (resources?.weapons??[]).flatMap(weapon=>{
@@ -194,6 +198,22 @@ export class GrenadeService {
   advance(seconds=0){if(!Number.isFinite(seconds)||seconds<0)throw Error('Укажите неотрицательные игровые секунды.');
     if(seconds&&this.runtime.game?.combat?.started)throw Error('В Combat время идёт по раундам; ручное продвижение доступно вне Combat.');
     return this.change(state=>{state.clock.elapsed+=seconds;due(state);});}
+  reconcileClock() {
+    return withActorResourceWrite(this.actor,async()=>{
+      if(!this.actor.isOwner)return;
+      const state=this.actor.getFlag(scope,GRENADE_FLAG);
+      if(!state?.clock)return;
+      const clock=nextGrenadeClock(state.clock,this.runtime);
+      if(state.events.some(event=>canDetonate(event,clock.elapsed))){
+        const next=copy(state);
+        next.clock=clock;
+        due(next);
+        await this.actor.setFlag(scope,GRENADE_FLAG,next);
+      }else if(!sameClock(state.clock,clock)){
+        await this.actor.update({[`flags.${scope}.${GRENADE_FLAG}.clock`]:clock});
+      }
+    });
+  }
   trigger(id,reason='manual'){return this.change(state=>{const event=state.events.find(e=>e.id===id);if(!event)throw Error('Граната не найдена.');if(event.detonation)return event;
     if(reason==='manual'&&!this.runtime.game.user.isGM&&!['manual','command','impact','anti-tamper'].includes(event.fuse.mode))throw Error('Досрочное срабатывание подтверждает ведущий.');
     setDetonation(event,state,reason);return event;});}
@@ -245,24 +265,62 @@ let installed=false;
 export function installGrenadeHooks(runtime=globalThis) {
   if(installed)return;installed=true;
   import('./grenade-effect-chat.js').then(m=>m.installGrenadeEffectChat(runtime));
+  const clockActors=new Set(),markerActors=new Set();
+  const armed=event=>['armed','waiting'].includes(event.state);
+  const mappedEffect=event=>!event.theatre&&event.detonation?.profile?.payloadEffect?.radius>0;
+  const pendingMarker=actor=>Object.values(actor.getFlag(scope,'grenadeMarkerRequests')??{}).some(r=>r.state==='pending');
+  const trackClock=actor=>{
+    if(actor.getFlag(scope,GRENADE_FLAG)?.events?.some(armed))clockActors.add(actor);
+    else clockActors.delete(actor);
+  };
+  const trackMarkers=actor=>{
+    if(pendingMarker(actor)||actor.getFlag(scope,GRENADE_FLAG)?.events?.some(mappedEffect))markerActors.add(actor);
+    else markerActors.delete(actor);
+  };
   const markerRequests=actor=>{
     if(!runtime.game.user.isGM||runtime.game.user.getFlag(scope,'grenadePreferences')?.theatre!==false)return;
-    if(!Object.values(actor.getFlag(scope,'grenadeMarkerRequests')??{}).some(r=>r.state==='pending')&&!actor.getFlag(scope,GRENADE_FLAG)?.events?.some(e=>!e.theatre&&e.detonation?.profile?.payloadEffect?.radius>0))return;
     import('./grenade-map.js').then(m=>m.processGrenadeMarkerRequests(actor,runtime)).catch(e=>console.error('OleGURPS | Grenade marker',e));
   };
-  runtime.Hooks.on('updateActor',markerRequests);
-  runtime.Hooks.on('updateUser',()=>{for(const actor of runtime.game.actors??[])markerRequests(actor);});
-  for(const actor of runtime.game.actors??[])markerRequests(actor);
   const reconcile=()=>{
+    if(!clockActors.size)return;
     const users=[...(runtime.game.users??[])].filter(u=>u.active),gm=users.filter(u=>u.isGM).sort((a,b)=>a.id.localeCompare(b.id))[0];
-    for(const actor of runtime.game.actors??[]){
-      const state=actor.getFlag(scope,GRENADE_FLAG);if(!state?.events?.some(e=>['armed','waiting'].includes(e.state))||!actor.isOwner)continue;
+    if(gm&&gm.id!==runtime.game.user.id)return;
+    for(const actor of clockActors){
+      const state=actor.getFlag(scope,GRENADE_FLAG);
+      if(!state?.clock||!actor.isOwner)continue;
+      const clock=nextGrenadeClock(state.clock,runtime);
+      if(sameClock(state.clock,clock)&&!state.events.some(event=>canDetonate(event,clock.elapsed)))continue;
       const authority=gm??users.filter(u=>actor.testUserPermission(u,'OWNER')).sort((a,b)=>a.id.localeCompare(b.id))[0];
       if(authority?.id!==runtime.game.user.id)continue;
-      new GrenadeService(actor,{runtime}).advance().catch(e=>console.error('OleGURPS | Grenade reconciliation',e));
+      new GrenadeService(actor,{runtime}).reconcileClock().catch(e=>console.error('OleGURPS | Grenade reconciliation',e));
     }
   };
-  for(const hook of ['updateWorldTime','updateCombat','deleteCombat','updateUser'])runtime.Hooks.on(hook,reconcile);
+  const trackActor=actor=>{trackClock(actor);trackMarkers(actor);};
+  const reconcileMarkers=()=>{for(const actor of markerActors)markerRequests(actor);};
+  runtime.Hooks.on('createActor',actor=>{trackActor(actor);if(markerActors.has(actor))markerRequests(actor);reconcile();});
+  runtime.Hooks.on('deleteActor',actor=>{clockActors.delete(actor);markerActors.delete(actor);});
+  runtime.Hooks.on('updateActor',(actor,changes,options)=>{
+    if(actor.isToken)return;
+    const grenades=touchesDocumentPath(changes,['flags',scope,GRENADE_FLAG,'events'],options);
+    const requests=touchesDocumentPath(changes,['flags',scope,'grenadeMarkerRequests'],options);
+    const visibility=touchesDocumentPath(changes,['flags',scope,'grenadeAreaVisibility'],options);
+    if(grenades)trackClock(actor);
+    if(grenades||requests||visibility){
+      trackMarkers(actor);
+      if(markerActors.has(actor)&&(grenades||visibility||pendingMarker(actor)))markerRequests(actor);
+    }
+    if(touchesDocumentPath(changes,['ownership'],options))reconcile();
+  });
+  for(const hook of ['updateWorldTime','updateCombat','deleteCombat','combatStart'])runtime.Hooks.on(hook,reconcile);
+  runtime.Hooks.on('userConnected',()=>{reconcile();reconcileMarkers();});
+  runtime.Hooks.on('updateUser',(_user,changes,options)=>{
+    const authority=['role','active'].some(key=>touchesDocumentPath(changes,[key],options));
+    if(authority)reconcile();
+    if(authority||touchesDocumentPath(changes,['flags',scope,'grenadePreferences'],options))reconcileMarkers();
+  });
+  for(const actor of runtime.game.actors??[])trackActor(actor);
+  reconcileMarkers();
+  reconcile();
   const boundDamageButtons=new WeakSet();
   const bindGrenadeDamage=(message,html)=>{
     const root=html?.querySelectorAll?html:html?.[0];if(!root)return;

@@ -5,7 +5,9 @@ import { nativeTechniqueCheck } from './melee-technique-procedures.js';
 import { maRussian } from './ma-combat-options.js';
 import { rangedPerkContext } from './ma-combat-perks.js';
 import {weaponWeightControls,openWeaponWeightEditor} from './weapon-weight-app.js';
-import {setWeaponBackpack,readWeaponWeightState} from './weapon-weight.js';
+import {setWeaponBackpack,readWeaponWeightState,weaponWeightCardLookup} from './weapon-weight.js';
+import {isGrenadeLedgerOnlyUpdate,touchesDocumentPath} from './document-changes.js';
+import {copyAmmoResources} from './shot-history-storage.js';
 import {WeaponListVisibility, rangedVisibilityEntries, hiddenWeaponsHTML, visibilityText} from './weapon-list-visibility.js';
 import {weaponResourcePresentation,weaponResourceStatLines,shotResourceLines} from './weapon-resource-presentation.js';
 import { recoilNotApplicable } from './weapon-recoil.js';
@@ -2243,6 +2245,7 @@ export async function openAmmoManager() {
   }
   function buildManagerCards(state, weaponIds = null) {
     const visibility = new WeaponListVisibility(actor), visibilityEntries = rangedVisibilityEntries(actor,state);
+    const weightForCard = weaponWeightCardLookup(actor);
     const visibleIds = new Set(visibility.visible(visibilityEntries).map(e=>e.source.id));
     const attacks = state.weapons.some(w=>!w.standaloneWeaponId&&(!weaponIds||weaponIds.includes(w.id)))?getRangedAttacks(state):[];
 
@@ -2272,7 +2275,7 @@ export async function openAmmoManager() {
               <section class="gam-card ${broken ? "broken" : ""}" data-weapon-card="${weapon.id}">
                 <div class="gam-card-head">
                   <div class="gam-card-info">
-                    <div class="gam-weight-title"><h3>${escapeHTML(weapon.name)}</h3><button type="button" class="gam-melee-icon-button" data-ammo-action="hide-weapon" data-weapon-id="${weapon.id}" title="${visibilityText('Hide')}" aria-label="${visibilityText('Hide')}" ${visibilityEntries.find(e=>e.source.id===weapon.id)?.id ? '' : 'disabled'}><i class="fa-solid fa-eye-slash"></i></button>${weaponWeightControls(actor,visibilityEntries.find(e=>e.source.id===weapon.id)?.id,{weaponId:weapon.id})}</div>
+                    <div class="gam-weight-title"><h3>${escapeHTML(weapon.name)}</h3><button type="button" class="gam-melee-icon-button" data-ammo-action="hide-weapon" data-weapon-id="${weapon.id}" title="${visibilityText('Hide')}" aria-label="${visibilityText('Hide')}" ${visibilityEntries.find(e=>e.source.id===weapon.id)?.id ? '' : 'disabled'}><i class="fa-solid fa-eye-slash"></i></button>${weaponWeightControls(actor,visibilityEntries.find(e=>e.source.id===weapon.id)?.id,{weaponId:weapon.id,weightForCard})}</div>
                     <div class="gam-sub">
                       ${weapon.standaloneWeaponId ? escapeHTML(attack?.readinessReason ?? attack?.skillDescription ?? standaloneText("Pending")) : broken ? "Связанная дистанционная атака не найдена" : levelText}
                     </div>
@@ -2414,13 +2417,13 @@ export async function openAmmoManager() {
           const id=rangedVisibilityEntries(actor,persistentState).find(e=>e.source.id===weaponId)?.id;
           if(action==='weight-edit'){await openWeaponWeightEditor(actor,id);return {changed:false};}
           await setWeaponBackpack(actor,id,readWeaponWeightState(actor,id).backpack===false);
-          return {changed:true,managerState:persistentState};
+          return {changed:false};
         }
         if (['hide-weapon','restore-weapon','restore-all-weapons','import-legacy-visibility'].includes(action)) {
           const service = new WeaponListVisibility(actor), entries = () => rangedVisibilityEntries(actor,persistentState);
           await service.change(action === 'import-legacy-visibility'?'import-legacy':action === 'hide-weapon' ? 'hide' : action === 'restore-weapon' ? 'restore' : 'restore-all',
             action === 'hide-weapon' ? entries().find(e=>e.source.id===weaponId)?.id : action === 'restore-weapon' ? visibilityId : 'ranged', entries);
-          return {changed:true,managerState:persistentState};
+          return {changed:false};
         }
         if(action==='strength'){await openStrengthEditor(actor);return {changed:false};}
         if (action === 'replace-battery') {
@@ -2505,16 +2508,17 @@ export async function openAmmoManager() {
       app.setManagerState(current);
       await app.refreshContent();
     });
-    actorHook = Hooks.on("updateActor", async (updatedActor, changes) => {
+    actorHook = Hooks.on("updateActor", async (updatedActor, changes, options) => {
       if (updatedActor.id !== actor.id || !app.rendered) return;
-      if (isAmmunitionHistoryOnlyUpdate(changes)) return;
+      if (isAmmunitionHistoryOnlyUpdate(changes) || isGrenadeLedgerOnlyUpdate(changes,options)) return;
       try {
-        const previous = structuredClone(app.managerState);
-        persistentState = await loadState();
+        const ammunition = touchesDocumentPath(changes,["flags","world","gurpsAmmoManager"],options);
+        const previous = ammunition ? copyAmmoResources(app.managerState) : null;
+        persistentState = await ammoService.loadState({includeHistory:false});
         if (!app.rendered) return;
         app.setManagerState(persistentState);
-        const shared=Object.keys(changes.flags?.['olegurps-qol']??{}).some(k=>['weaponWeight','weaponListState'].includes(k))||Object.keys(changes).some(k=>/^flags\.olegurps-qol\.(?:weaponWeight|weaponListState)/.test(k));
-        await app.refreshContent(shared?{}:{weaponIds:changedAmmunitionCards(previous,persistentState,changes ?? {})});
+        const weaponIds = previous && changedAmmunitionCards(previous,persistentState,changes ?? {});
+        if (weaponIds?.length !== 0) await app.refreshContent({weaponIds});
       } catch (error) { console.error("OleGURPS ammunition indicators refresh", error); }
     });
     visibilityHook = Hooks.on('updateUser', (user, changes) => {

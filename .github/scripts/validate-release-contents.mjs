@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync, statSync} from 'node:fs';
 
 // Keep the packaging allowlist in sync with release.yml. Every tracked runtime
 // file must ship, including newly added imports and source-data modules.
-// scripts/audits is development-only and export-ignored by .gitattributes.
-const roots = ['module.json', 'scripts', 'templates', 'styles', 'data', 'assets', 'lang', 'packs', 'README.md'];
-const expected = execFileSync('git', ['ls-files', '-z', '--', ...roots], {encoding: 'utf8'})
-  .split('\0').filter(file => file && !file.startsWith('scripts/audits/'));
+const roots = ['module.json', 'scripts', 'templates', 'styles', 'data/catalogs', 'data/macros', 'assets', 'lang', 'packs'];
+// Archive also applies the directory attribute to everything under scripts/audits.
+const tracked = execFileSync('git', ['ls-files', '-z', '--', ...roots], {encoding: 'utf8'})
+  .split('\0').filter(file => !file.startsWith('scripts/audits/')).join('\0');
+const attributes = execFileSync('git', ['check-attr', '--cached', '-z', '--stdin', 'export-ignore'],
+  {input: tracked, encoding: 'utf8'}).split('\0');
+const expected = [];
+for (let i = 0; i + 2 < attributes.length; i += 3) {
+  const file = attributes[i];
+  if (attributes[i + 2] !== 'set') expected.push(file);
+  else if (file.startsWith('packs/')) {
+    assert.equal(statSync(file).size, 0, `Export-ignored compendium file is nonempty: ${file}`);
+  }
+}
 const entries = new Set(readFileSync(process.argv[2], 'utf8').split(/\r?\n/).filter(Boolean));
 const files = [...entries].filter(entry => !entry.endsWith('/'));
 const missing = expected.filter(file => !entries.has(file));

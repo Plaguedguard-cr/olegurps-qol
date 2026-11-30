@@ -35,6 +35,7 @@ import { listRangedGoverningSkills, resolveRangedGoverningSkill,
   bindingForGoverningSkill } from "./ranged-governing-skill-service.js";
 import { weaponText } from "./weapon-configuration.js";
 import { getAimStatusSeconds } from "./aim-status-effects.js";
+import { isGrenadeLedgerOnlyUpdate, touchesDocumentPath } from "./document-changes.js";
 import { getRangedRapidStrikeSpecialties, resolveRangedRapidStrike, validateRangedRapidStrikeSplit } from "./ranged-rapid-strike-service.js";
 import { findCloseHipShooting, resolveCloseHipShooting } from "./close-hip-shooting-service.js";
 import { RangedTechniquesApp } from "./ranged-techniques-app.js";
@@ -847,6 +848,8 @@ export class FirePreparationApp extends ApplicationV2 {
     this._targetHookId = null;
     this._tokenHookId = null;
     this._actorHookId = null;
+    this._previewHooks = [];
+    this._previewInputs = null;
     this._targetRefreshTimer = null;
     this._boundClick = this._onClick.bind(this);
     this._boundInput = this._onInput.bind(this);
@@ -855,7 +858,14 @@ export class FirePreparationApp extends ApplicationV2 {
     this._boundKeydown = this._onKeydown.bind(this);
     this._boundTargetToken = this._onTargetToken.bind(this);
     this._boundTokenUpdate = this._onTokenUpdate.bind(this);
-    this._boundActorUpdate = this._onActorUpdate.bind(this);
+    this._boundActorUpdate = (actor, changes, options) => {
+      if (isGrenadeLedgerOnlyUpdate(changes, options) || isAmmunitionHistoryOnlyUpdate(changes)) return;
+      if (this._isPreviewActor(actor)) {
+        this._previewInputs = null;
+        if (touchesDocumentPath(changes, ["effects"], options)) this._syncPreparationEffects();
+      }
+      this._onActorUpdate(actor, changes);
+    };
   }
 
   async _prepareContext(_options) {
@@ -875,14 +885,10 @@ export class FirePreparationApp extends ApplicationV2 {
     this._registerTargetHook();
     if (this._actorHookId === null && globalThis.Hooks?.on)
       this._actorHookId = globalThis.Hooks.on("updateActor", this._boundActorUpdate);
-    if (!this._skillPreviewTimer) {
-      this._skillPreviewTimer = globalThis.setInterval(() => {
-        this._syncAimStatusEffect();
-        this._syncEvaluateStatusEffect?.();
-        this._updateRapidFirePreview();
-        this._updateSkillPreview();
-      }, 300);
-    }
+    this._previewInputs = null;
+    this._registerPreviewHooks();
+    if (!this._skillPreviewTimer)
+      this._skillPreviewTimer = globalThis.setInterval(() => this._pollPreviews(), 300);
     const root = this.element;
     if (!(root instanceof HTMLElement)) return;
     if(this.attack?.platformRules?.rofJet)this._updateAimPreview();
@@ -910,6 +916,75 @@ export class FirePreparationApp extends ApplicationV2 {
     root.dataset.gamFireListeners = "true";
     this._updateTargetRecommendation();
     globalThis.requestAnimationFrame?.(() => this._syncRangeListHeight());
+  }
+
+  _registerPreviewHooks() {
+    if (this._previewHooks.length || !globalThis.Hooks?.on) return;
+    const invalidate = () => { this._previewInputs = null; };
+    const on = (name, callback) => this._previewHooks.push([name, globalThis.Hooks.on(name, callback)]);
+    for (const change of ["create", "update", "delete"]) {
+      on(change + "ActiveEffect", effect => {
+        if (!this._isPreviewActor(effect.parent) && !this._isPreviewActor(effect.parent?.parent)) return;
+        invalidate();
+        this._syncPreparationEffects();
+      });
+      on(change + "Item", item => { if (this._isPreviewActor(item.parent)) invalidate(); });
+    }
+    for (const hook of ["updateCombat", "deleteCombat", "combatStart", "canvasReady", "updateScene", "updateSetting"])
+      on(hook, invalidate);
+    this._syncPreparationEffects();
+  }
+
+  _isPreviewActor(actor) {
+    return !!actor && [this.actor, this.token?.actor, ...[...(globalThis.game?.user?.targets ?? [])].map(token => token.actor)]
+      .some(candidate => candidate === actor || actor.uuid && candidate?.uuid === actor.uuid);
+  }
+
+  _syncPreparationEffects() {
+    this._syncAimStatusEffect();
+    this._syncEvaluateStatusEffect?.();
+  }
+
+  _pollPreviews() {
+    if (!this._previewHooks.length) this._syncPreparationEffects();
+    if (this._submitting) return;
+    const gurps = globalThis.GURPS;
+    const effectUI = gurps?.EffectModifierControl?._ui;
+    let effectToken, settings;
+    try {
+      effectToken = effectUI?.getToken?.();
+      settings = globalThis.game?.settings?.get("gurps", "use-tagged-modifiers");
+    } catch {
+      this._previewInputs = null;
+    }
+    const tokenInputs = token => {
+      const doc = token?.document ?? token;
+      return [doc?.id, doc?.name, doc?.x, doc?.y, doc?.width, doc?.height, doc?.elevation];
+    };
+    const targets = [...(globalThis.game?.user?.targets ?? [])];
+    const bucket = gurps?.ModifierBucket?.modifierStack?.modifierList;
+    const conditions = effectToken?.actor?.system?.conditions;
+    const scene = globalThis.canvas?.scene;
+    const inputs = JSON.stringify([
+      this.fireState, this.visibility, this.maximumShots, scene?.id,
+      scene?.grid?.type, scene?.grid?.size, scene?.grid?.distance, scene?.grid?.units, settings,
+      tokenInputs(this.token), tokenInputs(effectToken), conditions?.self?.modifiers, conditions?.usermods,
+      targets.map(target => [tokenInputs(target), target.actor?.system?.conditions?.target?.modifiers]),
+      Array.isArray(bucket) ? bucket.map(({modint, mod, desc, tagged}) => [modint ?? mod, desc, tagged]) : null,
+      ...["manualGuidanceConfirmed", "fluidDoses", "fluidBounces"].map(name => {
+        const field = this.element?.querySelector(`[name="${name}"]`);
+        return field?.type === "checkbox" ? field.checked : field?.value;
+      })
+    ]);
+    // Duck's Foot and melee sequences can read additional tokens and live choices.
+    const dynamicPreview = ltEarlyProfile(this.attack?.standaloneRef?.modeId??this.weapon)?.kind === "duck" ||
+      this.fireState.techniqueSequence || (effectUI?.getData && !effectUI.getToken);
+    if (!dynamicPreview &&
+        this._previewInputs?.key === inputs && this._previewInputs.attack === this.attack &&
+        this._previewInputs.weapon === this.weapon && this._previewInputs.targeting === this.targetingService) return;
+    this._previewInputs = { key: inputs, attack: this.attack, weapon: this.weapon, targeting: this.targetingService };
+    this._updateRapidFirePreview();
+    this._updateSkillPreview();
   }
 
   async updateWeaponAttack(attack, { rateOfFireProfile = null, maximumShots = null } = {}) {
@@ -951,6 +1026,9 @@ export class FirePreparationApp extends ApplicationV2 {
     if (this._targetHookId !== null) globalThis.Hooks?.off?.("targetToken", this._targetHookId);
     if (this._tokenHookId !== null) globalThis.Hooks?.off?.("updateToken", this._tokenHookId);
     if (this._actorHookId !== null) globalThis.Hooks?.off?.("updateActor", this._actorHookId);
+    for (const [hook, id] of this._previewHooks) globalThis.Hooks?.off?.(hook, id);
+    this._previewHooks = [];
+    this._previewInputs = null;
     this._targetHookId = null;
     this._tokenHookId = null;
     this._actorHookId = null;
@@ -1578,14 +1656,11 @@ export class FirePreparationApp extends ApplicationV2 {
     return limits;
   }
 
-  _getSkillPreview() {
-    return getFireSkillPreview(this.calculateEffectiveSkill?.(
-      this.getShotOptions(), this.targetingService
-    ));
+  _getSkillPreview(effective = this.calculateEffectiveSkill?.(this.getShotOptions(), this.targetingService)) {
+    return getFireSkillPreview(effective);
   }
-  _getModifierTotalText() {
+  _getModifierTotalText(effective = this.calculateEffectiveSkill?.(this.getShotOptions(), this.targetingService)) {
     const base = Number(this.attack?.level);
-    const effective = this.calculateEffectiveSkill?.(this.getShotOptions(), this.targetingService);
     if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(effective)) return "\u2013";
     const total = Math.trunc(effective - base);
     return total > 0 ? `+${total}` : String(total);
@@ -1842,7 +1917,8 @@ export class FirePreparationApp extends ApplicationV2 {
     if (this._submitting) return;
     const preview = this.element?.querySelector("[data-skill-preview]");
     if (!preview) return;
-    const { level, chance, probability } = this._getSkillPreview();
+    const effective = this.calculateEffectiveSkill?.(this.getShotOptions(), this.targetingService) ?? null;
+    const { level, chance, probability } = this._getSkillPreview(effective);
     preview.textContent = `${level} (${chance}%)`;
     preview.style.color = skillProbabilityColor(probability);
     const sourceSkill=this.element?.querySelector('[data-source-skill]');
@@ -1853,7 +1929,7 @@ export class FirePreparationApp extends ApplicationV2 {
       sourceSkill.title=rangedStrengthExplanation(strength);
     }
     const total = this.element?.querySelector("[data-total-modifier]");
-    if (total) total.textContent = this._getModifierTotalText();
+    if (total) total.textContent = this._getModifierTotalText(effective);
     const environmentHint = this.element?.querySelector("[data-environment-hint]");
     if (environmentHint) environmentHint.textContent = this._environmentHint();
     this._updateRrsPreview();

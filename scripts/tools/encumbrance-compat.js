@@ -76,14 +76,16 @@ function bindSheet(sheet, html) {
   });
 }
 
-function refreshActors() {
+function refreshActors({ all = false } = {}) {
   const actors = new Set(game.actors?.contents ?? []);
   for (const token of canvas?.tokens?.placeables ?? []) {
     if (token.actor) actors.add(token.actor);
   }
-  for (const actor of actors) actor.prepareData();
+  for (const actor of actors) {
+    if (all || manualKey(actor)) actor.prepareData();
+  }
   for (const app of Object.values(ui.windows ?? {})) {
-    if (app.actor && app.actor.system?.encumbrance) app.render(false);
+    if (app.actor && (all || manualKey(app.actor)) && app.actor.system?.encumbrance) app.render(false);
   }
 }
 
@@ -119,10 +121,11 @@ export function installEncumbranceCompatibility() {
       bindSheet(this, html);
     };
     Object.defineProperty(sheetPrototype, SHEET_MARKER, { value: true });
-    Hooks.on("canvasReady", refreshActors);
+    Hooks.on("canvasReady", () => refreshActors());
     Hooks.on("updateSetting", setting => {
       if (setting.key === `gurps.${SETTING_KEY}`) {
-        globalThis.setTimeout(refreshActors, 0);
+        // GGA's setting callback does not prepare actors under the new rule.
+        globalThis.setTimeout(() => refreshActors({ all: true }), 0);
       }
     });
   }

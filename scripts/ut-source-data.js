@@ -1234,9 +1234,9 @@ function setPath(object, path, value) {
   const parent = keys.reduce((value, key) => value[key], object);
   parent[field] = structuredClone(value);
 }
-function correctedWeapons(original) {
+function correctedWeapons(original, owned) {
   if (!original.sources?.some(source => source.code === "UT" && source.sha256 === UT_SOURCE_HASH)) return original;
-  const data = structuredClone(original);
+  const data = owned ? original : structuredClone(original);
   const equipment = new Map(data.equipment.map(item => [item.equipment_id, item]));
   for (const patch of UT_STAT_CORRECTIONS) {
     const item = equipment.get(patch.equipment_id);
@@ -1312,9 +1312,9 @@ function correctedWeapons(original) {
     original_sources_unchanged: true, added_equipment_ids: UT_NEW_MODELS.map(model => model.equipment_id) };
   return data;
 }
-function correctedAmmunition(original) {
+function correctedAmmunition(original, owned) {
   if (original.compatibility_pointer_source_sha256 !== "cc4d4286bce5eba3936081da60d77a62dee781630c0803cb73fa982fc7723933") return original;
-  const data = structuredClone(original);
+  const data = owned ? original : structuredClone(original);
   for (const family of data.ammo_families) {
     if (["conventional", "conventional_shotgun", "payload_rifle_cannon", "splat_gun", "grenade_launcher_mortar"].includes(family.category)) family.source_ref = "UT 139";
     for (const link of family.linked_weapon_modes) if (link.weapon_mode_id === "WTVT6tvGqOqE1N6e6") link.native_tl = "10";
@@ -1328,7 +1328,10 @@ function correctedAmmunition(original) {
   data.ut_source_data = { revision: UT_DATA_REVISION, original_families_preserved: true, added_links: 2 };
   return data;
 }
-export function projectUTSourceData(book, original) {
-  const data=book === "weapons" ? correctedWeapons(original) : book === "ut" ? correctedAmmunition(original) : original;
-  return projectSonicShuriken(book,projectNextElevenCatalog(book,projectFluidCatalog(book,projectPhysicalRanged(book,projectPlasmaGuns(book,projectExoticBeamCatalog(book,projectSonicNeuralCatalog(book,projectPPBCatalog(book,projectMicrowaveCatalog(book,projectElectrolaserCatalog(book,projectDazzlerCatalog(book,projectBeamCatalog(book,projectGaussCatalog(book,applyUTCompatibilityPolicy(book,applyUTErrataCatalog(book,data)))))))))))))));
+export function projectUTSourceData(book, original, { owned = false } = {}) {
+  const data=book === "weapons" ? correctedWeapons(original, owned) : book === "ut" ? correctedAmmunition(original, owned) : original;
+  const policy = applyUTCompatibilityPolicy(book, applyUTErrataCatalog(book, data));
+  const gauss = projectGaussCatalog(book, policy, { owned });
+  const beams = projectBeamCatalog(book, gauss, { owned });
+  return projectSonicShuriken(book,projectNextElevenCatalog(book,projectFluidCatalog(book,projectPhysicalRanged(book,projectPlasmaGuns(book,projectExoticBeamCatalog(book,projectSonicNeuralCatalog(book,projectPPBCatalog(book,projectMicrowaveCatalog(book,projectElectrolaserCatalog(book,projectDazzlerCatalog(book,beams)))))))))));
 }

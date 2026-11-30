@@ -8,6 +8,8 @@ scripts/audits export-ignore
 *.backup export-ignore
 *~ export-ignore
 packs/** binary
+# Empty LevelDB write-ahead log. The shipped compendium data are in the table.
+packs/macros/000245.log export-ignore
 # Immutable source catalogs and the extracted audit fixture have byte hashes.
 # Preserve their verified LF bytes in Windows checkouts as well as release ZIPs.
 data/catalogs/*.json text eol=lf

@@ -25,6 +25,7 @@ const VARIANT_COLLECTIONS = Object.freeze({
   ut: ["special_loads", "warheads"]
 });
 const EMPTY = Object.freeze([]);
+const fetchCatalog = (...args) => globalThis.fetch(...args);
 
 function freeze(value) {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
@@ -32,6 +33,31 @@ function freeze(value) {
     Object.freeze(value);
   }
   return value;
+}
+
+// The published and projected views remain separate where corrections changed
+// a value. Elsewhere the projected graph can reuse frozen source branches.
+function shareUnchanged(source, projected) {
+  if (Object.is(source, projected)) return source;
+  if (!source || !projected || typeof source !== "object" || typeof projected !== "object")
+    return projected;
+  if (Object.isFrozen(projected)) return projected;
+  const prototype = Object.getPrototypeOf(projected);
+  if ((prototype !== Object.prototype && prototype !== Array.prototype) ||
+      prototype !== Object.getPrototypeOf(source)) return projected;
+  const sourceKeys = Object.keys(source), projectedKeys = Object.keys(projected);
+  let same = sourceKeys.length === projectedKeys.length &&
+    (prototype !== Array.prototype || source.length === projected.length);
+  for (const [i, key] of projectedKeys.entries()) {
+    if (!Object.hasOwn(source, key)) {
+      same = false;
+      continue;
+    }
+    const shared = shareUnchanged(source[key], projected[key]);
+    if (!Object.is(shared, projected[key])) projected[key] = shared;
+    if (sourceKeys[i] !== key || !Object.is(shared, source[key])) same = false;
+  }
+  return same ? source : projected;
 }
 
 function requireValue(condition, code, path, message) {
@@ -79,7 +105,7 @@ function catalogPointer(value, target, path, historicalLT = false) {
     "CATALOG_POINTER_MISMATCH", path, "Catalog pointer does not match this supported catalog set.");
 }
 
-function buildIndexes(book, data) {
+function buildIndexes(book, data, recordIndexes) {
   const definition = CATALOG_DEFINITIONS[book];
   record(data, "$", ["catalog_kind"]);
   requireValue(data.catalog_kind === definition.kind, "UNSUPPORTED_KIND", "$.catalog_kind", "Unsupported catalog kind.");
@@ -97,13 +123,22 @@ function buildIndexes(book, data) {
   const indexes = new Map();
   const parents = new Map();
   const checks = { itemFamily: 0, familyItem: 0, familyMode: 0, variant: 0, companion: 0 };
+  // Callers only reuse a collection after structural sharing established
+  // that its validated records, order and identity are unchanged.
+  const index = (records, key, path) => {
+    const previous = recordIndexes.get(records);
+    if (previous?.key === key) return previous.index;
+    const result = indexRecords(records, key, path);
+    if (!previous) recordIndexes.set(records, { key, index: result });
+    return result;
+  };
   const add = (collection, key = "id") => {
-    const result = indexRecords(data[collection], key, "$." + collection);
+    const result = index(data[collection], key, "$." + collection);
     indexes.set(collection, result);
     return result;
   };
   if (book === "weapons") {
-    const sources = indexRecords(data.sources, "code", "$.sources");
+    const sources = index(data.sources, "code", "$.sources");
     const equipment = add("equipment", "equipment_id");
     const modes = new Map();
     indexes.set("modes", modes);
@@ -409,12 +444,13 @@ export class CatalogService {
   #modeViews = new Map();
   #linkViews = new Map();
   #promise = null;
+  #diagnostics = null;
   #fetcher;
   #baseUrl;
   #logger;
   #timeoutMs;
 
-  constructor({ fetcher = (...args) => globalThis.fetch(...args),
+  constructor({ fetcher = fetchCatalog,
     baseUrl = "modules/olegurps-qol/data/catalogs/", logger = console, timeoutMs = 15000 } = {}) {
     this.#fetcher = fetcher;
     this.#baseUrl = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
@@ -442,6 +478,7 @@ export class CatalogService {
     entry.errors.push({ code: error?.code ?? fallback, path: error?.path ?? "$",
       message: String(error?.message ?? error) });
     entry.data = null;
+    entry.sourceData = null;
     entry.indexes.clear();
     entry.parents.clear();
     entry.links.clear();
@@ -456,17 +493,23 @@ export class CatalogService {
       let data;
       try { data = await response.json(); }
       catch (error) { throw Object.assign(new Error("Invalid JSON: " + error.message), { code: "INVALID_JSON" }); }
-      // Detach even an injected loader's objects before freezing the cache.
-      data = structuredClone(data);
+      // Fetch JSON is a newly parsed graph. A caller-supplied loader can
+      // return objects it owns, so detach those before freezing.
+      if (this.#fetcher !== fetchCatalog) data = structuredClone(data);
       entry.version = { catalogKind: data?.catalog_kind ?? null, schemaVersion: data?.schema_version ?? null,
         revision: book === "weapons" ? isObject(data?.rules_audit_v5_6) ? "5.6" : null : data?.revision ?? null,
         revisionSource: book === "weapons" ? "rules_audit_v5_6" : "revision" };
       // Validate the protected source first; corrections must never repair malformed inputs.
-      buildIndexes(book, data);
-      entry.sourceData = freeze(structuredClone(data));
-      data = projectWeaponMass(book,projectMeleeSourceData(book,projectLTBladeSourceData(book,projectLTSourceData(book, projectUTSourceData(book, data)))));
-      const built = buildIndexes(book, data);
-      Object.assign(entry, built, { data });
+      const recordIndexes = new WeakMap();
+      buildIndexes(book, data, recordIndexes);
+      const sourceData = freeze(data);
+      const working = structuredClone(sourceData);
+      const ut = projectUTSourceData(book, working, { owned: true });
+      const projected = projectWeaponMass(book, projectMeleeSourceData(book,
+        projectLTBladeSourceData(book, projectLTSourceData(book, ut))));
+      data = shareUnchanged(sourceData, projected);
+      const built = buildIndexes(book, data, recordIndexes);
+      Object.assign(entry, built, { data, sourceData });
       entry.counts = Object.fromEntries([...entry.indexes].map(([name, index]) => [name, index.size]));
       entry.warnings = collectWarnings(book, data, entry.indexes);
     } catch (error) {
@@ -510,7 +553,7 @@ export class CatalogService {
         entry.status = "ready";
       }
     }
-    const diagnostics = this.getDiagnostics();
+    const diagnostics = this.#diagnostics = this.getDiagnostics();
     // A console implementation supplied by another module must not break loading.
     try {
       const method = diagnostics.state === "ready" ? "info" : "warn";
@@ -525,6 +568,7 @@ export class CatalogService {
   }
 
   getDiagnostics() {
+    if (this.#diagnostics) return this.#diagnostics;
     const catalogs = {};
     for (const [book, entry] of this.#entries) {
       catalogs[book] = {

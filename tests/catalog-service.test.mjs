@@ -200,6 +200,23 @@ test("all public records, arrays, links, and diagnostics protect the detached ca
   assert.deepEqual(service.getEquipment("lt-equipment"), equipment);
 });
 
+test("projected catalogs share frozen unchanged branches and preserve source records", async () => {
+  const original = fixture();
+  const { service } = await loaded(original);
+  const source = service.getSourceCatalog("weapons");
+  const projected = service.getCatalog("weapons");
+  assert.equal(source.sources, projected.sources);
+  assert.ok(Object.isFrozen(source.sources[0]));
+  const sourceMode = source.equipment[0].modes[0];
+  const projectedMode = service.getMode(sourceMode.weapon_mode_id);
+  assert.notEqual(sourceMode, projectedMode);
+  assert.equal(sourceMode.stats, projectedMode.stats);
+  assert.equal(Object.hasOwn(sourceMode, "massFeed"), false);
+  assert.equal(Object.hasOwn(projectedMode, "massFeed"), true);
+  original.weapons.equipment[0].modes[0].stats.damage.base = "changed";
+  assert.equal(projectedMode.stats.damage.base, "2d");
+});
+
 for (const book of books) {
   test(book + ": unsupported schema is isolated", async () => {
     const data = fixture();

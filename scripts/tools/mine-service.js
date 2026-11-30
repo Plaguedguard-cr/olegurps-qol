@@ -2,10 +2,13 @@ import {generateId} from '../random-id.js';
 import {resolveMine} from './mine-catalog.js';
 import {calculateMine,normalizeMineTargets} from './mine-rules.js';
 import {mt,mineEscape as esc} from './mine-localization.js';
+import {touchesDocumentPath} from './document-changes.js';
 
 export const MINE_SCOPE='olegurps-qol',MINE_SETTING='placedMines';
 const copy=v=>structuredClone(v),installed=new WeakSet(),queues=new WeakMap();
-export const readMines=(runtime=globalThis)=>copy(runtime.game.settings.get(MINE_SCOPE,MINE_SETTING)??{version:1,events:[]});
+function mineState(runtime){return runtime.game.settings.get(MINE_SCOPE,MINE_SETTING)??{version:1,events:[]};}
+export const readMines=(runtime=globalThis)=>copy(mineState(runtime));
+export const mappedMineEvents=runtime=>mineState(runtime).events.filter(event=>!event.theatre);
 export const mineAuthority=(runtime=globalThis)=>[...runtime.game.users].filter(u=>u.active&&u.isGM).sort((a,b)=>a.id.localeCompare(b.id))[0];
 export function canManageMine(event,user,runtime=globalThis){return !!(user&&(user.isGM||event.userId===user.id||!!event.actorId&&runtime.game.actors.get(event.actorId)?.testUserPermission(user,'OWNER')));}
 const save=(state,rt)=>{if(mineAuthority(rt)?.id!==rt.game.user.id)throw Error(mt('NoGM'));return rt.game.settings.set(MINE_SCOPE,MINE_SETTING,copy(state));};
@@ -116,24 +119,37 @@ export async function performMineOperation(request,user,runtime=globalThis){
   if(!event.theatre){const {removeMineMarker}=await import('./mine-map.js');await removeMineMarker(event,runtime);}
   event.state='done';event.completedAt=Date.now();await save(state,runtime);return copy(event);
 }
-export async function processMineRequests(runtime=globalThis){
+export async function processMineRequests(runtime=globalThis,changedUser=null){
   if(mineAuthority(runtime)?.id!==runtime.game.user.id)return;
-  const previous=queues.get(runtime)??Promise.resolve();
-  const next=previous.catch(()=>{}).then(async()=>{
-    for(const user of runtime.game.users)for(const request of Object.values(user.getFlag(MINE_SCOPE,'mineRequests')??{})){
-      if(request.state!=='pending')continue;
-      const latest=user.getFlag(MINE_SCOPE,'mineRequests')?.[request.id];if(latest?.state!=='pending')continue;
-      await user.update({['flags.'+MINE_SCOPE+'.mineRequests.'+request.id+'.state']:'processing'});
-      try{const event=await performMineOperation(request,user,runtime);await user.update({['flags.'+MINE_SCOPE+'.mineRequests.'+request.id]:{id:request.id,eventId:event.id,state:'done'}});}
-      catch(error){await user.update({['flags.'+MINE_SCOPE+'.mineRequests.'+request.id]:{id:request.id,eventId:request.eventId,state:'error',error:String(error.message)}});}
-    }
-  });queues.set(runtime,next);return next;
+  let queue=queues.get(runtime);
+  if(!queue){queue={users:new Set(),running:null};queues.set(runtime,queue);}
+  for(const user of changedUser?[changedUser]:runtime.game.users)queue.users.add(user);
+  if(queue.running)return queue.running;
+  queue.running=Promise.resolve().then(async()=>{
+    try{
+      while(queue.users.size){
+        const users=[...queue.users];queue.users.clear();
+        for(const user of users)await processUserMineRequests(user,runtime);
+      }
+    }finally{queue.running=null;}
+  });
+  return queue.running;
+}
+async function processUserMineRequests(user,runtime){
+  for(const request of Object.values(user.getFlag(MINE_SCOPE,'mineRequests')??{})){
+    if(request.state!=='pending')continue;
+    if(mineAuthority(runtime)?.id!==runtime.game.user.id)return;
+    const latest=user.getFlag(MINE_SCOPE,'mineRequests')?.[request.id];if(latest?.state!=='pending')continue;
+    await user.update({['flags.'+MINE_SCOPE+'.mineRequests.'+request.id+'.state']:'processing'});
+    try{const event=await performMineOperation(latest,user,runtime);await user.update({['flags.'+MINE_SCOPE+'.mineRequests.'+request.id]:{id:request.id,eventId:event.id,state:'done'}});}
+    catch(error){await user.update({['flags.'+MINE_SCOPE+'.mineRequests.'+request.id]:{id:request.id,eventId:request.eventId,state:'error',error:String(error.message)}});}
+  }
 }
 export async function requestMineOperation(operation,eventId,input={},runtime=globalThis){
   if(!mineAuthority(runtime))throw Error(mt('NoGM'));
   const user=runtime.game.user,id=generateId(runtime,{preferFoundry:true}),request={id,eventId:eventId??generateId(runtime,{preferFoundry:true}),operation,input:copy(input),state:'pending'};
   await user.update({['flags.'+MINE_SCOPE+'.mineRequests.'+id]:request});
-  if(mineAuthority(runtime).id===user.id)await processMineRequests(runtime);
+  if(mineAuthority(runtime)?.id===user.id)await processMineRequests(runtime,user);
   return new Promise((resolve,reject)=>{
     let hook,timer;const finish=(value,error)=>{runtime.Hooks.off('updateUser',hook);clearTimeout(timer);user.update({['flags.'+MINE_SCOPE+'.mineRequests.-='+id]:null}).catch(()=>{});error?reject(error):resolve(value);};
     const check=()=>{const r=user.getFlag(MINE_SCOPE,'mineRequests')?.[id];if(r?.state==='done')finish(readMines(runtime).events.find(e=>e.id===r.eventId));else if(r?.state==='error')finish(null,Error(r.error));};
@@ -143,10 +159,22 @@ export async function requestMineOperation(operation,eventId,input={},runtime=gl
 export function installMineService(runtime=globalThis){
   if(installed.has(runtime.Hooks))return;installed.add(runtime.Hooks);
   runtime.game.settings.register(MINE_SCOPE,MINE_SETTING,{scope:'world',config:false,type:Object,default:{version:1,events:[]},restricted:true});
-  const reconcile=()=>processMineRequests(runtime).catch(e=>console.error('OleGURPS | Mines',e));runtime.Hooks.on('updateUser',reconcile);
-  // No scene or canvas access in theatre mode, including at startup.
-  reconcile();
-  const markers=()=>{if(mineAuthority(runtime)?.id!==runtime.game.user.id)return;const mapped=readMines(runtime).events.filter(e=>!e.theatre);
+  const reconcile=user=>processMineRequests(runtime,user).catch(e=>console.error('OleGURPS | Mines',e));
+  const markers=()=>{if(mineAuthority(runtime)?.id!==runtime.game.user.id)return;const mapped=mappedMineEvents(runtime);
     if(mapped.length)import('./mine-map.js').then(m=>m.reconcileMineMarkers(runtime)).catch(e=>console.error('OleGURPS | Mine markers',e));};
-  for(const hook of ['canvasReady','updateUser'])runtime.Hooks.on(hook,markers);markers();
+  let authority;
+  const checkAuthority=()=>{
+    const current=mineAuthority(runtime)?.id;
+    if(current===authority)return;
+    authority=current;
+    if(current===runtime.game.user.id){reconcile();markers();}
+  };
+  runtime.Hooks.on('updateUser',(user,changes,options)=>{
+    if(['active','role'].some(key=>touchesDocumentPath(changes,[key],options)))checkAuthority();
+    if(touchesDocumentPath(changes,['flags',MINE_SCOPE,'mineRequests'],options)&&
+       Object.values(user.getFlag(MINE_SCOPE,'mineRequests')??{}).some(request=>request.state==='pending'))reconcile(user);
+  });
+  for(const hook of ['userConnected','createUser','deleteUser'])runtime.Hooks.on(hook,checkAuthority);
+  runtime.Hooks.on('canvasReady',markers);
+  checkAuthority();
 }

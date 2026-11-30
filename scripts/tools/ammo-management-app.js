@@ -23,6 +23,7 @@ import {ltEarlyProfile} from '../lt-early-firearms-source.js';
 import {ltEarlyCandidates,ltEarlyManagementHTML,ltEarlyPlacesHTML,captureLTEarlyInputs,handleLTEarlyAction} from './lt-early-firearms-editor.js';
 import {initializeLTEarlyCarrier} from './lt-early-firearms.js';
 import { isAmmunitionHistoryOnlyUpdate } from './weapon-assistant-app.js';
+import { isGrenadeLedgerOnlyUpdate } from './document-changes.js';
 import { stormMagazineOptions } from './ut-storm-feeds.js';
 import { baseAmmunition, escapeWeaponHTML as escape } from "./weapon-configuration.js";
 import { ammoTypeKey, isArchivedAmmoType, magazineFill, validateInventory } from "./ammo-inventory.js";
@@ -610,7 +611,7 @@ export class AmmoManagementApp extends foundry.applications.api.ApplicationV2 {
   }
   async _prepareContext() {
     this.ui.campaignTL = readCampaignTL(this.actor);
-    const state = await this.service.loadState();
+    const state = await this.service.loadState({includeHistory:false});
     this.weapon = state.weapons.find(entry => entry.id === this.weaponId);
     if(this.weapon&&!weaponResourcePresentation(this.weapon).showMagazines){this._displayedTypes=new Map();return {weapon:this.weapon,types:[]};}
     const modeId = this.weapon?.standaloneModeId ?? globalThis.OleGURPSQOL?.weaponCatalogBindings?.analyzeMode(this.actor, this.weapon?.attackRef?.path)?.binding?.modeId;
@@ -659,9 +660,9 @@ export class AmmoManagementApp extends foundry.applications.api.ApplicationV2 {
       },true);
       this.element.dataset.inventoryListeners = "true";
     }
-    if (this._hook === null) this._hook = Hooks.on("updateActor", (actor, changes) => {
+    if (this._hook === null) this._hook = Hooks.on("updateActor", (actor, changes, options) => {
       if (actor.id !== this.actor.id || this._closed) return;
-      if (isAmmunitionHistoryOnlyUpdate(changes)) return;
+      if (isAmmunitionHistoryOnlyUpdate(changes) || isGrenadeLedgerOnlyUpdate(changes,options)) return;
       if (this.busy) this._pendingUpdate = true;
       else this.refresh().catch(error => console.error("OleGURPS ammunition refresh", error));
     });

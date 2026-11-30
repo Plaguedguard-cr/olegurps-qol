@@ -32,11 +32,12 @@ export async function processGrenadeMarkerRequests(actor,runtime=globalThis){
   if(mapSuspended)return;
   if(markerAuthority(runtime)?.id!==runtime.game.user.id)return;
   return withActorResourceWrite(actor,async()=>{
-    const requests=structuredClone(actor.getFlag(markerScope,markerQueue)??{});let changed=false;
-    for(const request of Object.values(requests)){
-      if(request.state!=='pending')continue;
+    const pending=Object.values(actor.getFlag(markerScope,markerQueue)??{}).filter(request=>request.state==='pending');
+    const processed=[];
+    for(const saved of pending){
+      const request=structuredClone(saved);
       const user=runtime.game.users.get(request.userId),event=actor.getFlag(markerScope,'handGrenades')?.events?.find(e=>e.id===request.eventId);
-      if(!user||!event||event.theatre||event.actorId!==actor.id||!actor.testUserPermission(user,'OWNER')){request.state='error';request.error='Нет прав на событие гранаты.';changed=true;continue;}
+      if(!user||!event||event.theatre||event.actorId!==actor.id||!actor.testUserPermission(user,'OWNER')){request.state='error';request.error='Нет прав на событие гранаты.';processed.push(request);continue;}
       if(user.getFlag(markerScope,'grenadePreferences')?.theatre!==false)continue;
       try{
         // Scene documents work without activating the scene or touching canvas.
@@ -60,11 +61,11 @@ export async function processGrenadeMarkerRequests(actor,runtime=globalThis){
         }else throw Error('Неизвестная операция отметки.');
         request.state='done';
       }catch(error){request.state='error';request.error=String(error.message);}
-      changed=true;
+      processed.push(request);
     }
-    if(changed){const changes={};for(const request of Object.values(requests)){
+    if(processed.length){const changes={};for(const request of processed){
       const latest=actor.getFlag(markerScope,markerQueue)?.[request.eventId];
-      if(request.state!=='pending'&&latest?.requestId===request.requestId)changes['flags.'+markerScope+'.'+markerQueue+'.'+request.eventId]=request;
+      if(latest?.requestId===request.requestId&&latest.state==='pending')changes['flags.'+markerScope+'.'+markerQueue+'.'+request.eventId]=request;
     }if(Object.keys(changes).length)await actor.update(changes);}
     for(const event of actor.getFlag(markerScope,'handGrenades')?.events??[]){
       if(event.theatre||!event.detonation?.profile?.payloadEffect||!event.map?.sceneId)continue;

@@ -40,9 +40,9 @@ export const GAUSS_PROJECT_POLICY = Object.freeze({
   minigun:'UT143:TL10; conflicting UT141:TL9 retained as evidence',
   autoEMGL:'External power by user decision; original UT143 note [4] D/20 differs'
 });
-export function projectGaussCatalog(book,data) {
+export function projectGaussCatalog(book,data,{owned=false}={}) {
   if(book!=='weapons'||!data.sources?.some(s=>s.code==='UT'&&s.sha256==='21f9ddb6ddc2936d74e5ad781af43a6d3787352172e0e1f74a80d85db7cbf5f1'))return data;
-  const projected=structuredClone(data);
+  const projected=owned?data:structuredClone(data);
   for(const e of projected.equipment??[])if(e.source==='UT')for(const m of e.modes??[]) {
     const p=gaussProfile(m.weapon_mode_id);if(!p)continue;
     m.ut_gauss={revision:1,source:p.source,physicalFamily:p.familyId,

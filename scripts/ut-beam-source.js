@@ -54,9 +54,9 @@ export const BEAM_PROJECT_POLICY=Object.freeze({modeId:'WY4jJpxSq5uG4KNl2',autho
   sourceConflict:'UT115 chemical tank versus UT116 70/Ep; E cell is not a consumed battery',
   tank:{sizeModifier:-2,dr:10,hp:12,splashDamage:'2d cor',splashRadiusYards:2,weightLb:null,cost:null}});
 
-export function projectBeamCatalog(book,original){
+export function projectBeamCatalog(book,original,{owned=false}={}){
   if(book!=='weapons'||!original.sources?.some(s=>s.code==='UT'&&s.sha256==='21f9ddb6ddc2936d74e5ad781af43a6d3787352172e0e1f74a80d85db7cbf5f1'))return original;
-  const data=structuredClone(original);
+  const data=owned?original:structuredClone(original);
   for(const e of data.equipment)for(const m of e.modes){
     const p=beamProfile(m.weapon_mode_id);if(!p||e.source!=='UT'||e.equipment_id!==p.equipmentId)continue;
     m.beam_source={...p,accounting:'published-shots-per-complete-source-set'};

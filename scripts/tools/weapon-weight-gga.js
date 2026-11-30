@@ -1,12 +1,24 @@
 import {calculateWeaponWeight,weightSettings} from './weapon-weight.js';
 const scope='olegurps-qol',marker=Symbol.for('olegurps-qol.weapon-weight-adapter');
-export function refreshWeaponWeightActors(){
- const actors=new Set(globalThis.game?.actors?.contents??[]);
- for(const token of globalThis.canvas?.tokens?.placeables??[])if(token.actor)actors.add(token.actor);
- for(const actor of actors)actor.prepareData();
- const sheets=new Set([...Object.values(globalThis.ui?.windows??{}),
-  ...(globalThis.foundry?.applications?.instances?.values?.()??[])]);
- const v2=globalThis.foundry?.applications?.api?.ApplicationV2;
+const contributed=new WeakSet();
+function canContribute(actor){
+ return !!(actor.getFlag?.('world','gurpsAmmoManager')?.weapons?.length||
+  actor.getFlag?.(scope,'standaloneWeapons')?.weapons?.length||Object.keys(actor.system?.melee??{}).length);
+}
+export function refreshWeaponWeightActors(runtime=globalThis){
+ const actors=new Set(runtime.game?.actors?.contents??[]);
+ for(const token of runtime.canvas?.tokens?.placeables??[])if(token.actor)actors.add(token.actor);
+ const sheets=new Set([...Object.values(runtime.ui?.windows??{}),
+  ...(runtime.foundry?.applications?.instances?.values?.()??[])]);
+ const displayed=new Set([...sheets].filter(app=>app.rendered).map(app=>app.actor??app.token?.actor));
+ const enabled=weightSettings(runtime).enabled;
+ for(const actor of actors){
+  if(displayed.has(actor)||contributed.has(actor)||enabled&&canContribute(actor)){
+   contributed.delete(actor);
+   actor.prepareData();
+  }
+ }
+ const v2=runtime.foundry?.applications?.api?.ApplicationV2;
  for(const app of sheets){
   if(!app.rendered||!actors.has(app.actor??app.token?.actor))continue;
   if(!app.actor&&typeof app.refreshContent==='function'){
@@ -24,7 +36,7 @@ export function registerWeaponWeightSettings(){
  for(const [key,name,initial,hint] of settings){
   const personal=key==='weaponWeightEnabled';
   game.settings.register(scope,key,{name,hint,scope:personal?'user':'world',config:true,type:Boolean,default:initial,
-   onChange:refreshWeaponWeightActors});
+   onChange:()=>refreshWeaponWeightActors()});
  }
  Hooks.on('renderSettingsConfig',(_app,html)=>{
   const root=html instanceof HTMLElement?html:html?.[0];if(!root)return;
@@ -44,16 +56,18 @@ export function installWeaponWeightAdapter(runtime=globalThis){
   // GGA may share prepared rows with _source. Derived weight must never alter them.
   if(automatic&&this.system?.encumbrance)this.system.encumbrance=structuredClone(this.system.encumbrance);
   const result=original.apply(this,args);
+  contributed.delete(this);
   if(!active)return result;
   const subtotal=calculateWeaponWeight(this,{catalogs:runtime.OleGURPSQOL?.catalogs,settings}).knownLb,summary=this.system?.eqtsummary;
   if(summary&&Number.isFinite(summary.eqtlbs)&&Number.isFinite(subtotal)){
    summary.eqtlbs+=subtotal;
+   if(subtotal!==0)contributed.add(this);
    if(automatic&&this.system.encumbrance)this.checkEncumbance(summary.eqtlbs);
   }
   return result;
  }
  proto._calculateWeights=wrapped;
- const remove=()=>{if(proto._calculateWeights===wrapped)proto._calculateWeights=original;delete proto[marker];refreshWeaponWeightActors();};
+ const remove=()=>{if(proto._calculateWeights===wrapped)proto._calculateWeights=original;delete proto[marker];refreshWeaponWeightActors(runtime);};
  Object.defineProperty(proto,marker,{configurable:true,value:{remove,original,wrapped}});
- refreshWeaponWeightActors();return proto[marker];
+ refreshWeaponWeightActors(runtime);return proto[marker];
 }

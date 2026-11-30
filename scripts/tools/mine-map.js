@@ -1,6 +1,6 @@
 // Imported only for mapped devices. Markers are documents; canvas is optional here.
 import {grenadeMarkerData,grenadeMapContext,grenadeMapPoint,measureGrenadeDistance} from './grenade-map.js';
-import {readMines,mineAuthority,MINE_SCOPE} from './mine-service.js';
+import {mappedMineEvents,mineAuthority,MINE_SCOPE} from './mine-service.js';
 import {mineSector} from './mine-rules.js';
 const queues=new WeakMap();
 const markers=(event,scene)=>scene.drawings.filter(d=>d.getFlag(MINE_SCOPE,'mineEvent')===event.id);
@@ -31,7 +31,17 @@ export async function removeMineMarker(event,runtime=globalThis){
 }
 export async function reconcileMineMarkers(runtime=globalThis){
   if(mineAuthority(runtime)?.id!==runtime.game.user.id)return;
-  for(const event of readMines(runtime).events){if(event.theatre)continue;if(event.state==='done')await removeMineMarker(event,runtime);else await syncMineMarker(event,runtime);}
+  const byScene=new Map();
+  for(const event of mappedMineEvents(runtime)){
+    const sceneId=event.map?.sceneId;
+    if(!byScene.has(sceneId)){
+      const scene=runtime.game.scenes.get(sceneId);
+      byScene.set(sceneId,new Set(scene?.drawings.map(d=>d.getFlag(MINE_SCOPE,'mineEvent'))??[]));
+    }
+    const hasMarker=byScene.get(sceneId).has(event.id);
+    if(event.state==='done'&&hasMarker)await removeMineMarker(event,runtime);
+    else if(event.state!=='done'&&!hasMarker)await syncMineMarker(event,runtime);
+  }
 }
 export function mineMapTargets(event,runtime=globalThis){
   if(event.theatre)throw Error('Для театра разума цели задаются вручную.');
