@@ -26,6 +26,7 @@ import { openExplosionFragmentation } from "./tools/explosion-fragmentation.js";
 import { installGrenadeHooks } from './tools/grenade-service.js';
 import {installMineService} from './tools/mine-service.js';
 import { openLuck } from "./tools/luck.js";
+import { luckTimer } from "./tools/luck-timer.js";
 import { openDamageRoll } from "./tools/damage.js";
 import { openMeleeAssistant } from "./tools/melee-assistant.js";
 import { ensureModuleMacros } from "./module-macros.js";
@@ -114,6 +115,7 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
+  luckTimer.install();
   installGrenadeHooks();
   installMineService();
   registerWeaponListVisibilityHooks();

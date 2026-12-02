@@ -1359,3 +1359,13 @@ dialog.gam-roll-confirmation {
 .dialog:has(.oq-fall) { max-height: calc(100vh - 20px); }
 .dialog:has(.oq-fall) .window-content { min-height: 0; overflow: hidden; }
 @media(max-width:600px) { .oq-fall-row { grid-template-columns: minmax(0,1fr) minmax(100px,160px); } }
+
+.olegurps-luck-notice {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.olegurps-luck-notice > img { border: 0; object-fit: contain; }
+.olegurps-luck-choices { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.olegurps-luck-choices button { flex: 1 1 auto; }
