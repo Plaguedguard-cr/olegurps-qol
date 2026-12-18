@@ -1,7 +1,8 @@
 import {grenadeDisplayName,grenadeDisplayProfile} from './ut-nomenclature.js';
-import { moduleMessage } from "../localization.js";
+import { moduleMessage, moduleText } from "../localization.js";
 import { explosiveText } from "./explosive-ammunition-localization.js";
 import {mountGrenadeEffectCalculator} from './grenade-effect-ui.js';
+import {TargetingService} from './targeting-service.js';
 
 const PREFERENCE_SCOPE = 'olegurps-qol';
 const PREFERENCE_KEY = 'explosionFragmentation';
@@ -225,40 +226,6 @@ export async function openExplosionFragmentation({token=null}={}) {
     return null;
   }
 
-  function humanoidHitLocation(total, sideRoll = null) {
-    switch (total) {
-      case 3:
-      case 4:
-        return "Череп";
-      case 5:
-        return "Лицо";
-      case 6:
-      case 7:
-        return "Правая нога";
-      case 8:
-        return "Правая рука";
-      case 9:
-      case 10:
-        return "Торс";
-      case 11:
-        return "Пах";
-      case 12:
-        return "Левая рука";
-      case 13:
-      case 14:
-        return "Левая нога";
-      case 15:
-        return (sideRoll ?? 1) <= 3 ? "Правая кисть" : "Левая кисть";
-      case 16:
-        return (sideRoll ?? 1) <= 3 ? "Правая ступня" : "Левая ступня";
-      case 17:
-      case 18:
-        return "Шея";
-      default:
-        return "Торс";
-    }
-  }
-
   async function evaluateRoll(formula) {
     return await new Roll(formula).evaluate();
   }
@@ -296,6 +263,7 @@ export async function openExplosionFragmentation({token=null}={}) {
       sm,
       posture,
       autoLocations,
+      fragmentTargetId: root.querySelector('[name="fragmentTarget"]')?.value || null,
       followUp: !!root.querySelector('[name="followUp"]')?.checked
       ,blastType: root.querySelector('[name="blastType"]')?.value ?? 'cr'
       ,fragmentType: root.querySelector('[name="fragmentType"]')?.value ?? 'cut'
@@ -401,35 +369,19 @@ export async function openExplosionFragmentation({token=null}={}) {
     }
     if (values.followUp && values.distance > dangerRadius) hits = fragmentHitCount({ inRange: false, followUp: true });
 
-    const locationRows = [];
-
-    if (values.autoLocations && hits > 0) {
-      for (let index = 1; index <= hits; index++) {
-        const locationRoll = await evaluateRoll("3d6");
-        const total = Number(locationRoll.total);
-        let sideRoll = null;
-        let sideRollHTML = "";
-
-        if (total === 15 || total === 16) {
-          sideRoll = await evaluateRoll("1d6");
-          sideRollHTML = await renderRoll(sideRoll);
-        }
-
-        const location = humanoidHitLocation(total, sideRoll?.total ?? null);
-        const locationRollHTML = await renderRoll(locationRoll);
-
-        locationRows.push(`
-          <div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(128,128,128,0.25);">
-            <strong>Осколок ${index}:</strong> ${escapeHTML(location)}
-            <details style="margin-top:3px;">
-              <summary style="cursor:pointer;">Показать бросок зоны</summary>
-              ${locationRollHTML}
-              ${sideRoll ? `<div style="margin-top:4px;"><strong>Сторона:</strong></div>${sideRollHTML}` : ""}
-            </details>
-          </div>
-        `);
-      }
-    }
+    const [targetToken] = game.user.targets.size === 1 ? game.user.targets : [];
+    const selectedActor = values.fragmentTargetId ? game.actors.get(values.fragmentTargetId) : targetToken?.actor;
+    const matchingToken = selectedActor?.id === targetToken?.actor?.id ? targetToken : null;
+    const target = selectedActor ? {actorId: selectedActor.id, name: selectedActor.name,
+      ...(matchingToken ? {tokenId: matchingToken.id, sceneId: matchingToken.document.parent.id} : {})} : null;
+    const locations = values.autoLocations && hits > 0
+      ? await (await TargetingService.create()).resolveRandomHitLocations(hits) : [];
+    const locationRows = Array.from({length: hits}, (_, index) => {
+      const location = locations[index];
+      return `<div><button type="button" data-grenade-fragment="${index}">${escapeHTML(moduleText('OleGURPS.Grenade.RollFragment'))} ${index+1}</button>
+        ${location ? ` ${escapeHTML(location.label)}<details><summary>Показать бросок зоны</summary>
+          ${location.total}${location.detailRolls.map(d => ` · ${escapeHTML(d.label)} ${d.total}`).join('')}</details>` : ''}</div>`;
+    });
 
     const attackBlock = values.distance > dangerRadius && values.followUp
       ? `<div style="margin-top:6px;"><strong>${escapeHTML(explosiveText("Guaranteed"))}: ${hits}</strong></div>`
@@ -458,16 +410,15 @@ export async function openExplosionFragmentation({token=null}={}) {
         <div><strong>Радиус разлёта:</strong> ${escapeHTML(dangerRadius)} ярд.</div>
         <div><strong>Поза:</strong> ${escapeHTML(values.posture.label)}; <strong>SM:</strong> ${signed(values.sm)}</div>
         ${attackBlock}
-        ${values.autoLocations && hits > 0
-          ? `<div style="margin-top:8px;"><strong>Случайные зоны попадания (гуманоид):</strong></div>${locationRows.join("")}`
-          : ""}
+        ${target ? `<p>${escapeHTML(moduleText('OleGURPS.Grenade.FragmentTarget'))} – ${escapeHTML(target.name)}</p>` : ''}
+        ${locationRows.join('')}
         <div style="margin-top:8px;opacity:0.8;">Тип осколков: ${escapeHTML(values.fragmentType)}. Делитель брони исходного взрыва к ним не применяется.</div>
-        ${hits>0?'<button type="button" data-grenade-native>Урон одного осколка через GGA</button>':''}
       </div>
     `;
 
     await createChat(content,{actorId:grenadeEvent?.actorId??null,eventId:grenadeEvent?.id??null,
-      formula:damage.pretty,type:values.fragmentType,divisor:values.fragmentDivisor});
+      formula:damage.pretty.replace('\u00d7','x'),type:values.fragmentType,divisor:values.fragmentDivisor,target,
+      fragments:Array.from({length:hits},(_,index)=>locations[index]?.ggaKey??null)});
   }
 
   const content = `
@@ -593,6 +544,11 @@ export async function openExplosionFragmentation({token=null}={}) {
       </label>
       <div class="gurps-exfrag-hint">В этой версии используется таблица случайных зон человека/гуманоида.</div>
 
+      <label>${escapeHTML(moduleText('OleGURPS.Grenade.FragmentTarget'))}
+        <select name="fragmentTarget"><option value="">${escapeHTML(moduleText('OleGURPS.Grenade.FragmentTargetAuto'))}</option>
+        ${(game.actors?.filter(actor=>actor.isOwner) ?? []).map(actor=>`<option value="${escapeHTML(actor.id)}">${escapeHTML(actor.name)}</option>`).join('')}</select>
+      </label>
+
       <div class="gurps-exfrag-actions">
         <button type="button" data-exfrag-action="explosion" style="width:100%;min-width:100%;max-width:none;inline-size:100%;display:flex;align-items:center;justify-content:center;box-sizing:border-box;">
           <i class="fa-solid fa-bomb"></i> Взрыв
@@ -605,7 +561,8 @@ export async function openExplosionFragmentation({token=null}={}) {
   `;
 
   const dialog = new DialogV2({
-    window: {
+    classes: ["olegurps-qol"], window: {
+      minimizable: true,
       title: "Взрыв и осколки",
       resizable: true
     },

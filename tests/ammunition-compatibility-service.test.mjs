@@ -209,6 +209,7 @@ test("main exposes the same reference service on all existing module API aliases
   dependencies.WeaponCatalogBindingService = WeaponCatalogBindingService;
   const launcherCalls = [];
   dependencies.launcherButton = { start: () => launcherCalls.push('start'), refresh() {} };
+  dependencies.luckTimer = { install() {} };
   dependencies.CatalogService = function() { return catalogs; }; dependencies.AmmunitionCompatibilityService = AmmunitionCompatibilityService;
   const module = {}, sandbox = { ...dependencies, Hooks: { once: (n, f) => hooks.set(n, f) }, document: { querySelectorAll: () => [{ href: "/modules/olegurps-qol/styles/olegurps-qol.css" }] }, game: { modules: new Map([["olegurps-qol", module]]) }, setTimeout() {}, console };
   runInNewContext(source.replace(/^import\s+\{[^}]+\}\s+from\s+["'][^"']+["'];\r?\n/gm, ""), sandbox);

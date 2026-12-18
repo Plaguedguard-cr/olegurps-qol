@@ -87,7 +87,8 @@ async function showConfirmation(request, runtime = globalThis) {
     ? '<p><strong>' + escapeHTML(targetName) + '</strong></p>'
     : '<p><strong>Цель:</strong> ' + escapeHTML(targetName) + '</p>';
   return DialogV2.wait({
-    window: {
+    classes: ["olegurps-qol"], window: {
+      minimizable: true,
       title: "Подавляющий огонь – Зона " + (request.zoneIndex + 1)
     },
     position: { width: 430 },

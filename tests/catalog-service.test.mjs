@@ -365,6 +365,7 @@ test("main init starts loading without blocking ready or changing existing tool 
   dependencies.AmmunitionCompatibilityService = AmmunitionCompatibilityService;
   dependencies.WeaponCatalogBindingService = WeaponCatalogBindingService;
   dependencies.launcherButton = {start() { calls.push('launcherButton.start'); }, refresh() {}};
+  dependencies.luckTimer = {install() { calls.push('luckTimer.install'); }};
   dependencies.CatalogService = function() {
     return new CatalogService({ logger: null, fetcher: async (...args) => { await gate; return io.fetcher(...args); } });
   };
@@ -386,6 +387,7 @@ test("main init starts loading without blocking ready or changing existing tool 
   assert.equal(module.api.melee.open, dependencies.openMeleeAssistant);
   assert.equal(calls.some(name => name.startsWith("open")), false);
   assert.ok(calls.includes("ensureModuleMacros"));
+  assert.ok(calls.includes("luckTimer.install"));
   release();
   assert.equal((await service.load()).state, "ready");
   assert.equal(io.calls.length, 4);

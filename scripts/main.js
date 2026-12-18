@@ -1,4 +1,5 @@
 import {installExoticBeamDamage} from './tools/exotic-beam-damage.js';
+import {installModuleWindowGeometry} from './tools/window-geometry.js';
 import {installMeleeTechniqueProcedureHooks} from './tools/melee-technique-procedures.js';
 import {installMeleeStrikeProcedureHooks} from './tools/melee-strike-procedures.js';
 Hooks.once('ready',installMeleeTechniqueProcedureHooks);
@@ -25,6 +26,7 @@ import { openFallingDamage } from "./tools/falling.js";
 import { openExplosionFragmentation } from "./tools/explosion-fragmentation.js";
 import { installGrenadeHooks } from './tools/grenade-service.js';
 import {installMineService} from './tools/mine-service.js';
+import {installExplosionDamageApplication} from './tools/explosion-native-damage.js';
 import { openLuck } from "./tools/luck.js";
 import { luckTimer } from "./tools/luck-timer.js";
 import { openDamageRoll } from "./tools/damage.js";
@@ -95,6 +97,7 @@ const api = {
 Object.defineProperty(api, "developer", { enumerable: true, get: () => globalThis.game?.user?.isGM ? developerApi : undefined });
 
 Hooks.once("init", () => {
+  installModuleWindowGeometry();
   registerLauncherSettings(() => launcherButton.refresh());
   registerAmmunitionApprovals();
   registerAutomaticAmmoPolicy();
@@ -118,6 +121,7 @@ Hooks.once("ready", async () => {
   luckTimer.install();
   installGrenadeHooks();
   installMineService();
+  installExplosionDamageApplication();
   registerWeaponListVisibilityHooks();
   await loadWeaponSkillTLTranslations().catch(error => console.error("OleGURPS QOL | Weapon skill translations:", error));
   await loadAmmoEffectTranslations().catch(error => console.error("OleGURPS QOL | Ammo effects translations:", error));

@@ -68,6 +68,23 @@ function fixture(){
 const input={base:16,distance:10,target:'ground',intended:{x:10,y:0},facing:0};
 const roll=async()=>({total:10,direction:2});
 async function armed(f,id='ht-m67',extra={}){const e=await f.service.prepare({selection:{id},...extra});await f.service.arm(e.id);return e.id;}
+test('manual grenade placement retains its fuse without rolling, measuring range or scattering',async()=>{
+ for(const theatre of [true,false]){
+  const f=fixture(),map=theatre?null:{sceneId:'scene',pixelsPerYard:100};
+  const id=await armed(f,'ht-m67',{placement:'manual',theatre,map,delay:4});
+  const point=theatre?null:{x:18,y:23};
+  const event=await f.service.release(id,{intended:point,sceneId:map?.sceneId,distance:Infinity},
+    {roll:()=>assert.fail('manual placement rolled a throwing check')});
+  assert.equal(event.outcome.placement,'manual');
+  assert.equal(event.outcome.scatter,undefined);
+  assert.deepEqual(event.landing,point);
+  assert.equal(event.state,'waiting');
+  assert.equal(event.dueAt,4);
+  await assert.rejects(()=>f.service.applyDodge(id,1));
+  const state=await f.service.advance(4);
+  assert.deepEqual(state.events[0].detonation.landing,point);
+ }
+});
 test('cancelled roll, invalid distance, permission and invalid fuses never spend',async()=>{
  const f=fixture(),id=await armed(f);const system=structuredClone(f.actor.system);
  assert.deepEqual(await f.service.release(id,input,{roll:async()=>({cancelled:true})}),{cancelled:true});

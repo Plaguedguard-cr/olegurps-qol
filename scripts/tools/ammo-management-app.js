@@ -826,7 +826,7 @@ export class AmmoManagementApp extends foundry.applications.api.ApplicationV2 {
       try {
         const p=htSupplyProfiles(this.weapon).find(p=>p.id===button.dataset.resourceId);if(!p)throw Error('Ресурс недоступен.');
         const saved=this.weapon.htSupplies?.[p.id]??null,connected=!(p.manual&&saved?.remaining);
-        const yes=await foundry.applications.api.DialogV2.confirm({window:{title:p.label},
+        const yes=await foundry.applications.api.DialogV2.confirm({classes: ["olegurps-qol"], window:{minimizable: true, title:p.label},
           content:`<p>${escape(p.manual?(connected?'Подтвердить наличие и подключение компрессора, шланга и внешнего питания?':'Отключить внешнее питание?'):'Установить новый полный ресурс: '+p.label+' ('+p.capacity+')?')}</p>`,
           yes:{label:'Да'},no:{label:'Нет'},rejectClose:false});
         if(yes){

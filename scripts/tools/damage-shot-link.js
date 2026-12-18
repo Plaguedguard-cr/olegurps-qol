@@ -264,6 +264,9 @@ export function installDamageShotLink(runtime = globalThis) {
       // The optional native multiple/combine dialog may already have captured this click before its await.
       context = event && events.get(event) || captureDamageSource(action, event, runtime);
     } catch (error) { warn(error); }
+    const snapshotOnly = (event?.currentTarget ?? event?.target)?.closest?.('[data-olegurps-damage-on-miss]')
+      ?.hasAttribute?.('data-olegurps-damage-on-miss');
+    if (snapshotOnly && context?.status !== 'linked') return false;
     if (!context) return originals.perform.call(this, action, actor, event, ...args);
     const sourceMode = modeOf(runtime.game?.messages?.get(context.sourceMessageId));
     if (sourceMode?.standaloneRef && context.status !== "linked") return false;
@@ -312,7 +315,7 @@ export function installDamageShotLink(runtime = globalThis) {
     }
     if((context.shot?.damage?.rules?.meleeSnapshot||ltLinkedShot(context.shot))&&dispatched===action&&!action[frozenMeleeAction]&&!action.calcOnly&&
       ['attackdamage','damage','deriveddamage'].includes(action?.type))return false;
-    if ((context.component && context.component !== "kinetic" || sourceMode?.standaloneRef) && dispatched === action) {
+    if ((snapshotOnly || context.component && context.component !== "kinetic" || sourceMode?.standaloneRef) && dispatched === action) {
       if (sourceMode?.standaloneRef) runtime.ui?.notifications?.warn?.("Урон автономной атаки недоступен: снимок или адаптер GGA не содержит поддерживаемой формулы.");
       return false;
     }

@@ -9,7 +9,7 @@ export async function confirmBatteryReplacement({actor, weaponId, ammoService,me
   if(meleeAttack){
     const c=utMeleeResourceContext(actor,meleeAttack,modeId);if(!c)throw Error('Нет источникового ресурса.');
     const expectedResource=structuredClone(c.saved),requestId=generateId();
-    const answer=await DialogV2.wait({window:{title:c.p.power?'Заменить батарею':'Установить новый ресурс'},position:{width:350},modal:false,rejectClose:false,
+    const answer=await DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:c.p.power?'Заменить батарею':'Установить новый ресурс'},position:{width:350},modal:false,rejectClose:false,
       content:'<p>'+(c.p.power?'Заменить '+c.profile.cellSize+' cell?':'Установить новый полный ресурс ('+c.profile.capacity+')?')+'</p>'+(c.p.power?'<label><input name="nonRechargeable" type="checkbox"> Non-Rechargeable</label>':''),
       buttons:[{action:'yes',label:'Да',callback:(_e,b)=>({nonRechargeable:c.p.power?b.form.elements.nonRechargeable.checked:false})},{action:'no',label:'Нет',default:true,callback:()=>false}]});
     if(!answer||typeof answer!=='object'||typeof answer.nonRechargeable!=='boolean')return null;
@@ -24,7 +24,7 @@ export async function confirmBatteryReplacement({actor, weaponId, ammoService,me
     `Заменить весь комплект из ${profile.cells} ${profile.cellSize} cell?`:batteryText('Question');
   const expectedBattery = batteryExpectation(weapon), requestId = generateId();
   const answer = await DialogV2.wait({
-    window:{title:question},position:{width:350},modal:false,rejectClose:false,
+    classes: ["olegurps-qol"], window:{minimizable: true, title:question},position:{width:350},modal:false,rejectClose:false,
     content:`<p>${question}</p>`+(profile.cosmic||profile.chemical||profile.standard==='HT13'?'':`<label><input type="checkbox" name="nonRechargeable"> Non-Rechargeable</label>`),
     buttons:[
       {action:'yes',label:batteryText('Yes'),callback:(_event,button)=>({

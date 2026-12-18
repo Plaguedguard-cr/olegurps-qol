@@ -39,8 +39,10 @@ export function resolveMine(selection,catalogs){
   const base=HT_MINES.find(p=>p.id===selection?.id);
   if(base)return structuredClone(base);
   const body=LIMPET_BODIES.find(b=>b.id===selection?.bodyId),tl=Number(selection?.tl);
-  const warhead=minePayloads(catalogs,body?.id,tl).find(p=>p.id===selection.payloadId);
-  if(!body||!warhead)throw Error(mt('Invalid'));
+  if(!body)throw Error(mt('InvalidBody'));
+  if(!Number.isInteger(tl)||tl<9||tl>12)throw Error(mt('InvalidTL'));
+  const warhead=minePayloads(catalogs,body.id,tl).find(p=>p.id===selection.payloadId);
+  if(!warhead)throw Error(mt('IncompatiblePayload'));
   if(['shaped_charge','hemp'].includes(warhead.id)){
     const data=warhead.damage_table[body.size+'mm'],direct=scalar(data.primary??data.damage),blast=scalar(data.linked??data.explosion);
     if(tl>=(warhead.id==='hemp'?11:10)){

@@ -508,7 +508,7 @@ const FIRE_PREPARATION_CSS = `
   .gam-hit-stage img { object-fit: fill; pointer-events: none; }
   .gam-hit-overlay { overflow: hidden; pointer-events: none; }
   .gam-hit-region { pointer-events: all; cursor: pointer; outline: none; }
-  .gam-hit-region[aria-disabled="true"] { pointer-events: none; cursor: not-allowed; }
+  .gam-hit-region[aria-disabled="true"] { cursor: not-allowed; }
 
   .gam-hit-region-shape {
     fill: var(--zone-color);
@@ -755,7 +755,7 @@ export class FirePreparationApp extends ApplicationV2 {
   constructor({ mode = "weapon", parseRateOfFire, token, actor = null, weapon, attack, rangeBands, recommendation, getTargetRangeRecommendation, beamWeapon = false, targetingService, targetedAttackContext = null, initialGoverningSpecialty = "", initialStandaloneValues = null, maximumShots, rateOfFireProfile, calculateShotLimits, calculateRapidFireBonus, calculateAimBonus, calculateBracingBonus, calculateLaserBonus, calculateFireMode, calculateEffectiveSkill, onTargetingServiceChange, onGoverningSpecialtyChange, onStandaloneValuesChange, onConfirm, onClose, initialVisibility = null, onHearingCheck = null, placementApps = [], thrownChoices = null }, options = {}) {
     super({
       ...options,
-      id: options.id ?? (mode === "standalone" ? "olegurps-fire-control-standalone" : `olegurps-fire-preparation-${token.id}-${weapon.id}`),
+      id: options.id ?? (mode === "standalone" ? "olegurps-fire-control-standalone" : `olegurps-fire-preparation-${token?.id ?? actor.id}-${weapon.id}`),
       window: { title: mode === "standalone" ? "Огонь – Fire Control" : `Огонь – ${weapon.name}`, resizable: true, ...(options.window ?? {}) }
     });
     this.mode = mode;
@@ -990,7 +990,9 @@ export class FirePreparationApp extends ApplicationV2 {
   async updateWeaponAttack(attack, { rateOfFireProfile = null, maximumShots = null } = {}) {
     if (this.mode !== "weapon" || !attack) return;
     this._captureFields();
+    const previousDamage = this.attack?.shotDamageFormula ?? this.attack?.data?.damage;
     this.attack = attack;
+    this._syncTargetingAttack(previousDamage);
     this.targetedAttackContext = createTargetedAttackContext({ actor: this.actor, attack });
     this.rateOfFireProfile = rateOfFireProfile ?? this.parseRateOfFire?.(attack.rof) ?? this.rateOfFireProfile;
     this.maximumShots = maximumShots ?? this.maximumShots;
@@ -1154,10 +1156,30 @@ export class FirePreparationApp extends ApplicationV2 {
     this._onTargetToken(globalThis.game?.user);
   }
 
+  _syncTargetingAttack(previousDamage) {
+    if (previousDamage === (this.attack?.shotDamageFormula ?? this.attack?.data?.damage)) return false;
+    this.targetingService = this.targetingService.withAttack(this.attack);
+    this._targetingServices.clear();
+    this._targetingServices.set(this.targetingService.bodyplan, this.targetingService);
+    if (!this.targetingService.getSelection(this.fireState.hitLocation.zoneId, this.fireState.hitLocation.regionId))
+      this.fireState.hitLocation = this.targetingService.getDefaultSelection();
+    for (const slot of this._rrsSlots ?? []) {
+      if (!this.targetingService.getSelection(slot.hitLocation?.zoneId, slot.hitLocation?.regionId))
+        slot.hitLocation = this.targetingService.getDefaultSelection();
+    }
+    this.targetingServiceChangeCallback?.(this.targetingService);
+    return true;
+  }
+
   _onActorUpdate(updated, changes) {
     if (updated?.id !== this.actor?.id) return;
     if (isAmmunitionHistoryOnlyUpdate(changes)) return;
+    if (this._submitting) {
+      this._actorRefreshAfterShot = true;
+      return;
+    }
     this._captureFields();
+    const previousDamage = this.attack?.shotDamageFormula ?? this.attack?.data?.damage;
     if (this.attack?.standaloneRef) {
       const ref = this.attack.standaloneRef;
       const current = this.actor.getFlag("world", "gurpsAmmoManager")?.weapons?.find(w => w.id === this.weapon?.id);
@@ -1175,6 +1197,10 @@ export class FirePreparationApp extends ApplicationV2 {
       }
     }
     if(!this.attack?.standaloneRef&&this.mode==="weapon")this.attack=withRuntimeAmmoStats(this.attack,this.actor);
+    if (this._syncTargetingAttack(previousDamage)) {
+      const targeting = this.element?.querySelector('.gam-fire-targeting');
+      if (targeting) targeting.outerHTML = this._buildHitLocationContent(this.fireState);
+    }
     this.targetedAttackContext = createTargetedAttackContext({ actor: this.actor, attack: this.attack });
     if(exoticBeamWeapon(this.weapon)){
       const current=this.actor.getFlag('world','gurpsAmmoManager')?.weapons?.find(w=>w.id===this.weapon.id);if(current)this.weapon=structuredClone(current);
@@ -2585,6 +2611,10 @@ export class FirePreparationApp extends ApplicationV2 {
       this._submitting = false;
       this._switchingRrsTarget = false;
       if (button.isConnected) button.disabled = false;
+      if (this._actorRefreshAfterShot) {
+        this._actorRefreshAfterShot = false;
+        if (this.rendered) this._onActorUpdate(this.actor);
+      }
     }
   }
 
@@ -2749,7 +2779,7 @@ export class FirePreparationApp extends ApplicationV2 {
           aria-pressed="${selected}"
           aria-disabled="${disabled}"
           style="--zone-color:${zone?.color ?? "#888"}"
-        >${shapes}</g>${markerShapes}
+        >${disabled && zone?.unavailableReason ? `<title>${escapeHTML(zone.unavailableReason)}</title>` : ''}${shapes}</g>${markerShapes}
       `;
     }).join("");
 

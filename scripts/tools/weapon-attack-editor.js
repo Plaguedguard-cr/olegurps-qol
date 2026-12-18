@@ -64,7 +64,7 @@ export async function openWeaponAttackEditor({ DialogV2, attack, escapeHTML = es
     <div class="gam-catalog-comparison" data-editor-comparison></div>
     <h4>${escapeHTML(weaponText("Parameters"))}</h4>` : "";
   const result = await DialogV2.wait({
-    window: { title: `${weaponText("Edit")}: ${attack.label}` },
+    classes: ["olegurps-qol"], window: { minimizable: true, title: `${weaponText("Edit")}: ${attack.label}` },
     position: { width: 520 },
     content: `
       <div class="standard-form gam-attack-editor">

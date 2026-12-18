@@ -40,6 +40,23 @@ test('durable intent blocks F5 after interruption even when no message exists',a
  assert.equal(f.state().shotReceipts.interrupted.status,'pending');assert.equal(f.messages.size,0);assert.equal(f.weapon().totalAmmo,before);
  await assert.rejects(()=>freshService(f).executeShot({weaponId:f.weapon().id,attackId:'interrupted',prepare(){throw Error('reroll');}}),/IncompleteShotAccounting/);
 });
+test('Fire releases a failed pre-publication reservation and retains an uncertain message write', async () => {
+  const f = await historyFixture(), rounds = f.weapon().totalAmmo;
+  const call = (attackId, execute) => f.service.executeShot({
+    attackId, weaponId: f.weapon().id, tracksShotMessage: true,
+    prepare: () => ({amount: 1, profile: f.profile()}), execute
+  });
+  await assert.rejects(() => call('invalid-preview', () => { throw Error('preview rejected'); }), /preview rejected/);
+  assert.equal(f.state().shotReceipts['invalid-preview'], undefined);
+  assert.equal(f.weapon().totalAmmo, rounds);
+  assert.equal((await f.shoot('invalid-preview')).spent, 1);
+  await assert.rejects(() => call('uncertain-write', ({beforeShotMessage}) => {
+    beforeShotMessage();
+    throw Error('transport interrupted');
+  }), /transport interrupted/);
+  assert.equal(f.state().shotReceipts['uncertain-write'].status, 'pending');
+  assert.equal(f.weapon().totalAmmo, rounds - 1);
+});
 test('interruption after native message but before accounting, deleted source and F5 do not reroll',async()=>{
  const f=await historyFixture(),original=f.actor.update,before=f.weapon().totalAmmo;let writes=0;f.actor.update=async p=>{if(++writes===2)throw Error('persist failed');return original(p);};
  await assert.rejects(()=>f.shoot('after-roll'),/persist failed/);assert.equal(f.messages.size,1);const m=[...f.messages.values()][0];assert.ok(m.flags['olegurps-qol'].pendingShotSnapshot);assert.equal(f.weapon().totalAmmo,before);

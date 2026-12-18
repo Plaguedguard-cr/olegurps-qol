@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { FireService } from "../scripts/tools/fire-service.js";
-import { executePreparedGgaRoll } from "../scripts/tools/prepared-gga-roll.js";
+import { executePreparedGgaRoll, performModuleGgaAction } from "../scripts/tools/prepared-gga-roll.js";
 import { calculateSuppressionFireHits } from "../scripts/tools/suppression-fire-service.js";
 import { AmmoService } from "../scripts/tools/ammo-service.js";
 import { ammoDisplayName } from "../scripts/tools/ammo-management-localization.js";
@@ -11,6 +11,41 @@ import { weaponResourceLabel as beamResourceLabel } from '../scripts/tools/weapo
 import { weaponResourcePresentation, shotResourceLines } from '../scripts/tools/weapon-resource-presentation.js';
 import { resolveRuntimeAttackProfile, newAttackId, attackProfileError } from "../scripts/tools/attack-profile-runtime.js";
 import { rangedPerkContext } from '../scripts/tools/ma-combat-perks.js';
+
+test('native melee bypass is limited to the exact module action and restores the Actor method', async () => {
+  const state = { canAttack: false, totalAttacks: 1, totalActions: 1 };
+  const token = { document: { getFlag: () => state } };
+  const prototype = {
+    async canRoll(action, subject) {
+      const read = await subject.document.getFlag('gurps', 'tokenActions');
+      return { canRoll: read.canAttack && read.totalAttacks < 2, read };
+    }
+  };
+  const actor = Object.create(prototype);
+  const action = { type: 'attack' };
+  const gate = Promise.withResolvers();
+  const runtime = { GURPS: { async performAction() {
+    await gate.promise;
+    return actor.canRoll(action, token);
+  } } };
+  const running = performModuleGgaAction(action, actor, null, [], runtime);
+  assert.equal((await actor.canRoll({ ...action }, token)).canRoll, false);
+  gate.resolve();
+  const result = await running;
+  assert.equal(result.canRoll, true);
+  assert.equal(result.read.totalActions, 1);
+  assert.deepEqual(state, { canAttack: false, totalAttacks: 1, totalActions: 1 });
+  assert.equal(Object.hasOwn(actor, 'canRoll'), false);
+
+  state.totalAttacks = 2;
+  assert.equal((await performModuleGgaAction(action, actor, null, [], runtime)).canRoll, false);
+  runtime.GURPS.performAction = async () => false;
+  assert.equal(await performModuleGgaAction(action, actor, null, [], runtime), false);
+  assert.equal(Object.hasOwn(actor, 'canRoll'), false);
+  runtime.GURPS.performAction = async () => { throw Error('roll failed'); };
+  await assert.rejects(performModuleGgaAction(action, actor, null, [], runtime), /roll failed/);
+  assert.equal(Object.hasOwn(actor, 'canRoll'), false);
+});
 
 // Use the production transaction boundary in the private-closure tests as well.
 function attachAmmoState(actor, state, onSave = () => {}) {
@@ -104,6 +139,43 @@ test("17 is critical only at the existing low-skill threshold", async () => {
   assert.equal(result.rollData.failure, true);
   assert.equal(result.rollData.isCritFailure, true);
   assert.equal(result.rollData.rofrcl, 0);
+});
+
+test("Fire keeps the snapshot Damage link on misses without altering the GGA attack result", async () => {
+  for (const [total, failure, critical] of [[8, false, false], [17, true, false], [18, true, true]]) {
+    const snapshot = {attackId: 'snapshot-test', resourceTiming: 'after-attack'};
+    const {fx, result} = await roll({skill: 20, total, shots: 1, rcl: 1}, {shotSnapshot: snapshot});
+    assert.equal(result.rollData.failure, failure);
+    assert.equal(result.rollData.isCritFailure, critical);
+    assert.equal(result.rollData.rofrcl, failure ? 0 : 1);
+    assert.equal(result.message.content.includes('data-olegurps-damage-on-miss'), failure);
+    assert.match(result.rollData.followon, /D:"Gun"/);
+    assert.deepEqual(result.message.flags['olegurps-qol'].pendingShotSnapshot, snapshot);
+    assert.equal(fx.evaluations, 1);
+  }
+});
+
+test("GGA maneuver validation receives a local attack view and retains native rejections", async () => {
+  for (const combatType of ['ranged', 'melee']) {
+    const fx = fixture();
+    const state = {canAttack: false, lastManeuvers: {2: {maneuver: 'do_nothing'}}, totalAttacks: 3};
+    const token = {actor: fx.actor, document: {getFlag: () => state}};
+    fx.runtime.game.combat = {round: 2};
+    let validation;
+    fx.actor.canRoll = async (_action, validationToken) => {
+      validation = await validationToken.document.getFlag('gurps', 'tokenActions');
+      return {canRoll: false, maxAttackMessage: 'Native limit'};
+    };
+    const result = await executePreparedGgaRoll({actor: fx.actor, token, attack: fx.attack, effectiveSkill: 13,
+      physicalShots: 1, effectiveRoF: 1, rcl: 1, combatType, runtime: fx.runtime});
+    assert.equal(result.rolled, false);
+    assert.equal(validation.canAttack, true);
+    assert.equal(validation.lastManeuvers[2].maneuver, 'attack');
+    assert.equal(validation.totalAttacks, 3);
+    assert.equal(state.canAttack, false);
+    assert.equal(state.lastManeuvers[2].maneuver, 'do_nothing');
+    assert.equal(fx.evaluations, 0);
+  }
 });
 
 test("successful hit count respects RoF and the requested hit cap", async () => {

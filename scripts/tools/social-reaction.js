@@ -133,7 +133,7 @@ export async function openSocialReaction(runtime = globalThis) {
     ${Object.entries(SOCIAL_MODIFIERS).map(([key, label]) => `<div class="form-group"><label for="oq-social-${key}">${label}</label><div class="form-fields"><input id="oq-social-${key}" type="number" name="${key}" value="0" step="1"></div></div>`).join('')}
     <div class="form-group"><label for="oq-social-note">Комментарий к поправкам</label><div class="form-fields"><input id="oq-social-note" type="text" name="note"></div></div>
     </div>`;
-  const data = await runtime.foundry.applications.api.DialogV2.input({window: {title: 'Социальный навык'}, position: {width: 580}, content,
+  const data = await runtime.foundry.applications.api.DialogV2.input({classes: ["olegurps-qol"], window: {minimizable: true, title: 'Социальный навык'}, position: {width: 580}, content,
     ok: {label: 'Бросить 3к6', icon: 'fa-solid fa-dice'}, rejectClose: false, modal: false,
     render: (_event, dialog) => {
       installViewportBounds(dialog);

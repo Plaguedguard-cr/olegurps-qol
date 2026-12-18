@@ -3,12 +3,14 @@ import {resolveMine} from './mine-catalog.js';
 import {calculateMine,normalizeMineTargets} from './mine-rules.js';
 import {mt,mineEscape as esc} from './mine-localization.js';
 import {touchesDocumentPath} from './document-changes.js';
+import {createExplosionDamageCard} from './explosion-native-damage.js';
 
 export const MINE_SCOPE='olegurps-qol',MINE_SETTING='placedMines';
 const copy=v=>structuredClone(v),installed=new WeakSet(),queues=new WeakMap();
 function mineState(runtime){return runtime.game.settings.get(MINE_SCOPE,MINE_SETTING)??{version:1,events:[]};}
 export const readMines=(runtime=globalThis)=>copy(mineState(runtime));
 export const mappedMineEvents=runtime=>mineState(runtime).events.filter(event=>!event.theatre);
+export const mineIsFinished=event=>['done','removed'].includes(event.state);
 export const mineAuthority=(runtime=globalThis)=>[...runtime.game.users].filter(u=>u.active&&u.isGM).sort((a,b)=>a.id.localeCompare(b.id))[0];
 export function canManageMine(event,user,runtime=globalThis){return !!(user&&(user.isGM||event.userId===user.id||!!event.actorId&&runtime.game.actors.get(event.actorId)?.testUserPermission(user,'OWNER')));}
 const save=(state,rt)=>{if(mineAuthority(rt)?.id!==rt.game.user.id)throw Error(mt('NoGM'));return rt.game.settings.set(MINE_SCOPE,MINE_SETTING,copy(state));};
@@ -28,18 +30,11 @@ export function mineResultHTML(event){
 async function nativeDamage(event,c,runtime){
   const old=receipt(runtime,event.id,c.id);if(old)return old.id;
   const actor=runtime.game.actors.get(event.actorId)??runtime.game.user,tag={eventId:event.id,key:c.id,targetId:c.targetId,targetActorId:c.targetActorId,location:c.location,drMultiplier:c.drMultiplier??1};
-  // The static GGA create() reads current targets and ChatMessage.getSpeaker().
-  // Use its native parser and payload builder with an explicit speaker instead:
-  // this keeps theatre entirely independent of canvas and the modifier bucket.
-  const builder=new runtime.GURPS.DamageChat();
-  if(typeof builder._getDiceData!=='function'||typeof builder._createDraggableSection!=='function')throw Error('Нативный GGA Damage несовместим с минами.');
-  const modifier=c.nativeModifier||(/\bsur\b/.test(c.modifiers)?'sur':/\binc\b/.test(c.modifiers)?'inc':null);
-  const dice=builder._getDiceData(String(c.value)+(c.divisor!==1?'('+c.divisor+')':''),c.type,[],null,modifier);
-  if(!dice)throw Error(mt('Invalid'));
-  const payload=await builder._createDraggableSection(actor,dice,c.targetName,[],c.location??null);
-  const content=await runtime.renderTemplate('systems/gurps/templates/damage-message.hbs',{draggableData:[payload],rolled:false,dice:String(c.value),loaded:false,damageTypeText:c.type+(modifier?' '+modifier:''),modifiers:[],userTarget:null,hitlocation:c.location,numtimes:''});
-  const message=await runtime.ChatMessage.create({speaker:{actor:event.actorId??undefined,alias:event.initiatorName},content,rolls:[payload.roll],
-    flags:{gurps:{transfer:{type:'damageItem',payload:[payload],userTarget:null}},[MINE_SCOPE]:{mineReceipt:tag}}});
+  const nativeModifier=c.nativeModifier||(/\bsur\b/.test(c.modifiers)?'sur':/\binc\b/.test(c.modifiers)?'inc':null);
+  const geometry=event.result.targets.find(row=>row.target.id===c.targetId)?.target.geometry;
+  const target=c.targetActorId?{actorId:c.targetActorId,...(geometry?{tokenId:geometry.tokenId,sceneId:geometry.sceneId}:{})}:null;
+  const message=await createExplosionDamageCard({source:actor,speaker:{actor:event.actorId??undefined,alias:event.initiatorName},
+    rows:[{...c,nativeModifier}],target,flags:{mineReceipt:tag}},runtime);
   return message.id;
 }
 async function renderAttacks(event,rt){
@@ -65,13 +60,18 @@ export async function performMineOperation(request,user,runtime=globalThis){
     if(event){if(!canManageMine(event,user,runtime))throw Error(mt('Denied'));return copy(event);}
     const actor=input.actorId?runtime.game.actors.get(input.actorId):null;
     if(input.actorId&&!actor?.testUserPermission(user,'OWNER'))throw Error(mt('Denied'));
-    const profile=resolveMine(input.selection,runtime.OleGURPSQOL?.catalogs),height=input.heightFeet??profile.burstHeightFeet;
-    if(height===''||height==null||!Number.isFinite(Number(height))||Number(height)<0)throw Error(mt('Invalid'));
-    if(profile.burstHeightFeet!==null&&Number(height)!==profile.burstHeightFeet)throw Error(mt('Invalid'));
-    if(profile.directed&&(!Number.isFinite(Number(input.facing))||input.facing===''))throw Error(mt('Invalid'));
+    const catalogs=runtime.OleGURPSQOL?.catalogs;
+    if(input.selection?.bodyId)await catalogs?.load?.();
+    const profile=resolveMine(input.selection,catalogs),height=input.heightFeet??profile.burstHeightFeet;
+    if(height===''||height==null||!Number.isFinite(Number(height))||Number(height)<0)throw Error(mt('InvalidHeight'));
+    if(profile.burstHeightFeet!==null&&Number(height)!==profile.burstHeightFeet)throw Error(mt('FixedHeight'));
+    if(profile.directed&&(!Number.isFinite(Number(input.facing))||input.facing===''))throw Error(mt('InvalidFacing'));
     if(input.theatre!==true){
       const map=input.map,scene=runtime.game.scenes.get(map?.sceneId);
-      if(!scene||!scene.testUserPermission(user,'OBSERVER')||![map.x,map.y,map.pixelsPerYard].every(Number.isFinite)||map.pixelsPerYard<=0)throw Error(mt('Invalid'));
+      // Foundry admits players to the active scene even at ownership NONE.
+      if(!scene||!(user.isGM||scene.active||scene.testUserPermission(user,'LIMITED')))throw Error(mt('SceneUnavailable'));
+      if(![map.x,map.y,map.pixelsPerYard,map.groundElevationFeet??0].every(Number.isFinite)||map.pixelsPerYard<=0)
+        throw Error(mt('InvalidPoint'));
     }
     event={id:request.eventId,userId:user.id,actorId:actor?.id??null,initiatorId:user.id,initiatorName:user.name,profile:copy(profile),selection:copy(input.selection),
       theatre:input.theatre===true,map:input.theatre===true?null:copy(input.map),place:String(input.place??''),heightFeet:Number(height),facing:profile.directed?Number(input.facing):null,state:'placed',placedAt:Date.now(),receipts:[]};
@@ -80,6 +80,20 @@ export async function performMineOperation(request,user,runtime=globalThis){
     return copy(event);
   }
   if(!event||!canManageMine(event,user,runtime))throw Error(mt('Denied'));
+  if(request.operation==='remove'){
+    if(event.state!=='placed'&&event.state!=='removed')throw Error(mt('RemoveUnavailable'));
+    if(event.state==='placed'){
+      event.state='removed';
+      event.removedAt=Date.now();
+      await save(state,runtime);
+    }
+    if(!event.theatre){
+      const {removeMineMarker}=await import('./mine-map.js');
+      await removeMineMarker(event,runtime);
+    }
+    return copy(event);
+  }
+  if(event.state==='removed')throw Error(mt('RemoveUnavailable'));
   if(request.operation==='recover'){
     if(!user.isGM||!String(input.note??'').trim()||!['retry','done'].includes(input.decision))throw Error(mt('Denied'));
     if(event.state==='calculating'&&input.key==='calculation'&&input.decision==='retry'){

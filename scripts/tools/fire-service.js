@@ -356,7 +356,7 @@ export class FireService {
   getLastRollForActor() {
     return (
       GURPS.lastTargetedRolls?.[this.actor.id] ||
-      GURPS.lastTargetedRolls?.[this.token.id] ||
+      GURPS.lastTargetedRolls?.[this.token?.id] ||
       GURPS.lastTargetedRoll ||
       null
     );
@@ -558,7 +558,8 @@ export class FireService {
         trademarkMoveBonus: options.trademarkMoveBonus === 1 ? 1 : 0,
         rangedRapidStrikePenalty: options.rangedRapidStrikePenalty ?? 0,
         quickShotBonus: options.quickShotBonus ?? 0,
-        quickShotLabel: options.quickShotLabel ?? null
+        quickShotLabel: options.quickShotLabel ?? null,
+        beforeShotMessage: options.beforeShotMessage
       });
     } finally {
       try {

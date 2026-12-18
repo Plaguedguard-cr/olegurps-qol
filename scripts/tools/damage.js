@@ -84,7 +84,7 @@ export async function openDamageRoll() {
   `).join("");
 
   const data = await DialogV2.wait({
-    window: { title: "\u0423\u0440\u043e\u043d" },
+    classes: ["olegurps-qol"], window: { minimizable: true, title: "\u0423\u0440\u043e\u043d" },
     position: { width: 500 },
     content: `
       <div class="standard-form oq-damage">

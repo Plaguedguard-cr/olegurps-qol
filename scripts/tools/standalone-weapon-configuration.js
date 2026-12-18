@@ -168,7 +168,7 @@ async function renderStandaloneWeaponLibrary({ actor, type = "melee", catalogs =
         <div class="gam-standalone-actions">${type === "melee" ? `<button type="button" data-standalone-use="${escape(w.id)}">Выбрать для атаки</button>` : ""}<button type="button" data-standalone-edit="${escape(w.id)}">${escape(standaloneText("Edit"))}</button><button type="button" data-standalone-remove="${escape(w.id)}">${escape(standaloneText("Delete"))}</button></div></section>`).join("") : `<p>${escape(standaloneText("Empty"))}</p>`) +
       `<button type="button" data-standalone-add>${escape(standaloneText("Add"))}</button></div>`;
   };
-  return DialogV2.wait({ window: { title: standaloneText("Library") + " – " + actor.name }, position: { width: 680 },
+  return DialogV2.wait({ classes: ["olegurps-qol"], window: { minimizable: true, title: standaloneText("Library") + " – " + actor.name }, position: { width: 680 },
     content: content(), buttons: [{ action: "close", label: standaloneText("Cancel") }], rejectClose: false, modal: false,
     render: (_event, dialog) => {
       entry.dialog=dialog;
@@ -199,7 +199,7 @@ async function renderStandaloneWeaponLibrary({ actor, type = "melee", catalogs =
             return await openMeleeAssistant();
           }
           if (button.dataset.standaloneRemove) {
-            const yes = await DialogV2.confirm({ window: { title: standaloneText("Delete") }, content: `<p>${escape(service.get(button.dataset.standaloneRemove)?.name ?? "")}</p><p>${escape(standaloneText("ConfirmDelete"))}</p>`,
+            const yes = await DialogV2.confirm({ classes: ["olegurps-qol"], window: { minimizable: true, title: standaloneText("Delete") }, content: `<p>${escape(service.get(button.dataset.standaloneRemove)?.name ?? "")}</p><p>${escape(standaloneText("ConfirmDelete"))}</p>`,
               yes: { label: standaloneText("Delete") }, no: { label: standaloneText("Cancel") }, rejectClose: false });
             if (yes) await service.remove(button.dataset.standaloneRemove);
           } else {
@@ -212,7 +212,7 @@ async function renderStandaloneWeaponLibrary({ actor, type = "melee", catalogs =
                 readStandaloneAttack(actor,existing.id,existing.modes[0]?.modeId)).weaponBond;
             }
             const draft = new StandaloneWeaponDraft({ catalogs, type, existing, actor, weaponBond:legacyBond });
-            const result = await DialogV2.input({ window: { title: standaloneText(existing ? "Edit" : "Add") },
+            const result = await DialogV2.input({ classes: ["olegurps-qol"], window: { minimizable: true, title: standaloneText(existing ? "Edit" : "Add") },
               content: `<div class="standard-form"><label><input type="checkbox" checked disabled>${escape(standaloneText("Absent"))}</label>${standaloneConfigurationHTML(draft)}</div>`,
               position: { width: 720 }, modal: false, rejectClose: false, ok: { label: standaloneText("Save") },
               render: (_event, editor) => {

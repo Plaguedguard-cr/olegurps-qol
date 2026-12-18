@@ -136,6 +136,58 @@ export function getCriticalState(total, target) {
   };
 }
 
+function tokenForPreparedAttackCheck(token, runtime) {
+  if (!token?.document?.getFlag) return token;
+  const document = token.document;
+  return {
+    actor: token.actor,
+    document: {
+      async getFlag(scope, key) {
+        const state = await document.getFlag(scope, key);
+        if (scope !== 'gurps' || key !== 'tokenActions' || state?.canAttack) return state;
+        const round = runtime.game?.combat?.round ?? 0;
+        return { ...state, canAttack: true, lastManeuvers: {
+          ...state?.lastManeuvers,
+          [round]: { ...state?.lastManeuvers?.[round], maneuver: 'attack' }
+        } };
+      }
+    }
+  };
+}
+
+const nativeAttackChecks = new WeakMap();
+
+export async function performModuleGgaAction(action, actor, event = null, targets = [], runtime = globalThis) {
+  const perform = () => runtime.GURPS.performAction(action, actor, event, targets);
+  if (action.type !== 'attack' || typeof actor?.canRoll !== 'function') return perform();
+  let state = nativeAttackChecks.get(actor);
+  if (!state) {
+    const original = actor.canRoll;
+    const descriptor = Object.getOwnPropertyDescriptor(actor, 'canRoll');
+    const actions = new Map();
+    const check = function(candidate, token, ...args) {
+      const owner = actions.get(candidate);
+      return original.call(this, candidate, owner ? tokenForPreparedAttackCheck(token, owner) : token, ...args);
+    };
+    Object.defineProperty(actor, 'canRoll', { configurable: true, writable: true, value: check });
+    state = { actions, check, descriptor };
+    nativeAttackChecks.set(actor, state);
+  }
+  state.actions.set(action, runtime);
+  try {
+    return await perform();
+  } finally {
+    state.actions.delete(action);
+    if (!state.actions.size) {
+      if (actor.canRoll === state.check) {
+        if (state.descriptor) Object.defineProperty(actor, 'canRoll', state.descriptor);
+        else delete actor.canRoll;
+      }
+      nativeAttackChecks.delete(actor);
+    }
+  }
+}
+
 export async function executePreparedGgaRoll({
   actor,
   token,
@@ -168,6 +220,7 @@ export async function executePreparedGgaRoll({
   quickShotLabel = null,
   combatCalculation = null,
   beforeRoll = null,
+  beforeShotMessage = null,
   runtime = globalThis
 }) {
   validateProximityShot(attackProfile);
@@ -219,6 +272,7 @@ export async function executePreparedGgaRoll({
       shotStorageVersion:SHOT_STORAGE_VERSION,...(attackProfile.damage.rules.resistanceEffect?{resistanceEffect:structuredClone(attackProfile.damage.rules.resistanceEffect)}:{}),
       ...(shotSnapshot?{[shotSnapshot.resourceTiming==='after-attack'?'pendingShotSnapshot':'shotSnapshot']:structuredClone(shotSnapshot)}:{attackProfile:structuredClone(attackProfile)})}}};
     applyMessageMode(ChatMessage,messageData,game);
+    beforeShotMessage?.();
     return {rolled:true,rollData:{manualProjectileHit:true,projectileHit:'manual',robotLaunch:true},message:await createRollChatMessage(ChatMessage,messageData)};
   }
   const action = {
@@ -231,8 +285,11 @@ export async function executePreparedGgaRoll({
     ...(maneuver ? { maneuver } : {})
   };
   const actionObject = attack?.data ?? attack;
+  // GGA reads the maneuver from tokenActions, not action.maneuver. Supply a
+  // per-call view for validation only. Counters, tags and consumption use real data.
+  const validationToken = action.type === 'attack' ? tokenForPreparedAttackCheck(token, runtime) : token;
   const canRoll = typeof actor?.canRoll === "function"
-    ? await actor.canRoll(action, token, chatthing, actionObject)
+    ? await actor.canRoll(action, validationToken, chatthing, actionObject)
     : { canRoll: true, hasActions: true };
   for (const message of getRollMessages(canRoll)) runtime.ui?.notifications?.warn?.(message);
   if (!canRoll?.canRoll) return { rolled: false, rollData: null };
@@ -331,6 +388,13 @@ export async function executePreparedGgaRoll({
   if(duckResult)chatdata.duckFoot={checks:duckResult.checks,primarySuccess:duckResult.primarySuccess,potentialHits:duckResult.potentialHits,maximumHits:4,defensesManual:true,source:duckResult.source};
 
   let content = testRollNotice(testRoll, runtime) + await renderTemplate("systems/gurps/templates/die-roll-chat-message.hbs", chatdata);
+  // The GGA template suppresses its follow-on on failure. Keep the actual roll
+  // result and offer the same snapshot-linked Damage action on a separate line.
+  const damageOnMiss = failure && combatType === 'ranged' && !!shotSnapshot && !!followon && !manualGuided;
+  if (damageOnMiss) {
+    const link = typeof GURPS.gurpslink === 'function' ? GURPS.gurpslink(followon) : followon;
+    content += `<div class="roll-message gga-chat-message" data-olegurps-damage-on-miss>${link}</div>`;
+  }
   if(attackProfile?.damage?.rules?.ltBow?.manualSpreadHits&&!failure)content+='<p>Залп '+attackProfile.damage.rules.ltBow.physicalUnits+' снарядов: число попаданий определите вручную; опубликованного Rcl нет.</p>';
   if(attackProfile?.damage?.rules?.nextEleven?.kind==='displacer'){
     const point=attackProfile.context.areaPoint,distance=attackProfile.context.physicalDistance;
@@ -343,7 +407,7 @@ export async function executePreparedGgaRoll({
   if(attackProfile?.damage?.rules?.plasmaParticle?.hotshot)content+=`<p>${hotshotMalf?'Отказ Hotshot (Malf14). Последствия по B407 применяются вручную.':'Hotshot: Malf14; расход ×2. UT133.'}</p>`;
   if(attackProfile?.damage?.rules?.utMicrowave)content+='<p>Конус: затронутые цели определяют вручную, в том числе при промахе.</p>';
   if(attackProfile?.damage?.rules?.sonicNeural?.coneWidth)content+='<p>Конус: затронутые цели определяют вручную, в том числе при промахе.</p>';
-  if(failure&&(attackProfile?.damage?.rules?.sonicScreamer||attackProfile?.damage?.rules?.exoticBeam?.family==='ghost')){
+  if(failure&&!damageOnMiss&&(attackProfile?.damage?.rules?.sonicScreamer||attackProfile?.damage?.rules?.exoticBeam?.family==='ghost')){
     const link=typeof GURPS.gurpslink==='function'?GURPS.gurpslink(followon):followon;
     content+=`<div class="roll-message gga-chat-message olegurps-cone-damage">${link}</div>`;
   }
@@ -396,7 +460,7 @@ export async function executePreparedGgaRoll({
   }
   const application=attackApplicationResult(attackProfile,chatdata,shotSnapshot?.attackId??null);
   if(application){content+=attackApplicationHTML(application,escapeModifierHtml);chatdata.applicationResult=application;}
-  if(duckResult){content+=duckFootResultHTML(duckResult,escapeModifierHtml);if(failure&&duckResult.potentialHits&&followon&&typeof GURPS.gurpslink==='function')content+='<div class="roll-message gga-chat-message">'+GURPS.gurpslink(followon)+'</div>';}
+  if(duckResult){content+=duckFootResultHTML(duckResult,escapeModifierHtml);if(failure&&!damageOnMiss&&duckResult.potentialHits&&followon&&typeof GURPS.gurpslink==='function')content+='<div class="roll-message gga-chat-message">'+GURPS.gurpslink(followon)+'</div>';}
   content += utPayloadChatHTML(shotSnapshot?.profile ?? attackProfile, escapeModifierHtml);
   const emConditions=gaussManualConditions((shotSnapshot?.profile??attackProfile)?.binding?.confirmed?.modeId);
   if(emConditions.length)content+=`<details class="olegurps-chat-details"><summary>Особенности оружия</summary>${emConditions.map(c=>escapeModifierHtml(c.text)).join('<br>')}</details>`;
@@ -419,9 +483,10 @@ export async function executePreparedGgaRoll({
         ? "pendingShotSnapshot" : "shotSnapshot"]: structuredClone(shotSnapshot) } : {}) } } } : {})
   };
   applyMessageMode(ChatMessage,messageData,game);
+  beforeShotMessage?.();
   const chatMessage = await createRollChatMessage(ChatMessage, messageData);
 
-  const actorToken = canvas?.tokens?.placeables?.find(entry => entry.id === speaker.token);
+  const actorToken = token === null ? null : canvas?.tokens?.placeables?.find(entry => entry.id === speaker.token);
   if (consumeAction && actorToken) {
     try {
       const loader = runtime.__olegurpsLoadTokenActions ?? (() => import("/systems/gurps/module/token-actions.js"));

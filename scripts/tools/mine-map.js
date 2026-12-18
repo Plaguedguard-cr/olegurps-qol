@@ -1,6 +1,6 @@
 // Imported only for mapped devices. Markers are documents; canvas is optional here.
 import {grenadeMarkerData,grenadeMapContext,grenadeMapPoint,measureGrenadeDistance} from './grenade-map.js';
-import {mappedMineEvents,mineAuthority,MINE_SCOPE} from './mine-service.js';
+import {mappedMineEvents,mineAuthority,mineIsFinished,MINE_SCOPE} from './mine-service.js';
 import {mineSector} from './mine-rules.js';
 const queues=new WeakMap();
 const markers=(event,scene)=>scene.drawings.filter(d=>d.getFlag(MINE_SCOPE,'mineEvent')===event.id);
@@ -9,6 +9,8 @@ export async function syncMineMarker(event,runtime=globalThis){
   if(mineAuthority(runtime)?.id!==runtime.game.user.id)throw Error('Отметки мин обрабатывает активный GM.');
   const scene=runtime.game.scenes.get(event.map?.sceneId);if(!scene)throw Error('Исходная сцена мины недоступна.');
   const old=queues.get(scene)??Promise.resolve(),next=old.catch(()=>{}).then(async()=>{
+    const saved=mappedMineEvents(runtime).find(entry=>entry.id===event.id);
+    if(mineIsFinished(saved??event))return;
     const existing=markers(event,scene);if(existing.length)return;
     const base=grenadeMarkerData({...event,landing:event.map},scene,event.map.pixelsPerYard,event.userId,runtime);
     base.text='◆';base.locked=true;base.flags={[MINE_SCOPE]:{mineEvent:event.id,mineVisual:'cell',mineUser:event.userId}};
@@ -39,8 +41,8 @@ export async function reconcileMineMarkers(runtime=globalThis){
       byScene.set(sceneId,new Set(scene?.drawings.map(d=>d.getFlag(MINE_SCOPE,'mineEvent'))??[]));
     }
     const hasMarker=byScene.get(sceneId).has(event.id);
-    if(event.state==='done'&&hasMarker)await removeMineMarker(event,runtime);
-    else if(event.state!=='done'&&!hasMarker)await syncMineMarker(event,runtime);
+    if(mineIsFinished(event)&&hasMarker)await removeMineMarker(event,runtime);
+    else if(!mineIsFinished(event)&&!hasMarker)await syncMineMarker(event,runtime);
   }
 }
 export function mineMapTargets(event,runtime=globalThis){

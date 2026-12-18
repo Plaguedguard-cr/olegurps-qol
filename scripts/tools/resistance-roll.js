@@ -178,13 +178,13 @@ export function visionResistanceModifier(effect,choices){
 }
 async function askConditions(effect,runtime,actor){
   if(effect.condition==='ut-contact')return askUTContactConditions(effect,runtime,actor);
-  if(effect.condition==='reality-stabilizer')return runtime.foundry.applications.api.DialogV2.wait({window:{title:'Сопротивление Reality Stabilizer'},position:{width:420},modal:false,rejectClose:false,
+  if(effect.condition==='reality-stabilizer')return runtime.foundry.applications.api.DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Сопротивление Reality Stabilizer'},position:{width:420},modal:false,rejectClose:false,
     content:'<p>Бросок только при наличии Reality Stabilizer или стабилизированного force screen. Используйте HT самого устройства (обычно 12), не HT жертвы. UT131.</p><label>HT стабилизатора<input name="ht" type="number" min="1" max="100000" step="1" value="12"></label>',
     buttons:[{action:'roll',label:'Бросить',callback:(_event,button)=>({ht:Number(button.form.elements.ht.value)})},{action:'cancel',label:'Отмена',callback:()=>false}]});
   if(effect.condition==='fluid'){
     const checks=effect.chemical?.checks;
     if(!checks||checks.length===1)return checks?{checkId:checks[0].id}:{exposed:true,protected:false,immune:false};
-    return runtime.foundry.applications.api.DialogV2.wait({window:{title:'\u0411\u0440\u043e\u0441\u043e\u043a \u0441\u043e\u043f\u0440\u043e\u0442\u0438\u0432\u043b\u0435\u043d\u0438\u044f \u2013 '+effect.name},position:{width:440},modal:false,rejectClose:false,
+    return runtime.foundry.applications.api.DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'\u0411\u0440\u043e\u0441\u043e\u043a \u0441\u043e\u043f\u0440\u043e\u0442\u0438\u0432\u043b\u0435\u043d\u0438\u044f \u2013 '+effect.name},position:{width:440},modal:false,rejectClose:false,
       content:`<label>\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430<select name="chemicalCheck">${checks.map(c=>`<option value="${escape(c.id)}">${escape(c.label)}: HT${c.modifier}</option>`).join('')}</select></label>`,
       buttons:[{action:'roll',label:'\u0411\u0440\u043e\u0441\u0438\u0442\u044c',callback:(_event,button)=>({checkId:button.form.elements.chemicalCheck.value})},{action:'cancel',label:'\u041e\u0442\u043c\u0435\u043d\u0430',callback:()=>false}]});
   }
@@ -195,7 +195,7 @@ async function askConditions(effect,runtime,actor){
   const defaults=resistanceVisionDefaults(actor);
   const select=(name,label,options)=>`<label>${label}<select name="${name}">${options.map(([value,label])=>`<option value="${value}"${defaults[name]===value?' selected':''}>${label}</option>`).join('')}</select></label>`;
   const read=form=>({distance:form.elements.distance.value,protectedVision:form.elements.protectedVision.value,membrane:nonnegativeLevel(form.elements.membrane.value)});
-  const answer=await runtime.foundry.applications.api.DialogV2.wait({window:{title:'Условия сопротивления – '+effect.name},
+  const answer=await runtime.foundry.applications.api.DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Условия сопротивления – '+effect.name},
     position:{width:440},modal:false,rejectClose:false,
     content:`<p><strong>${escape(actor.name)}</strong></p><p>${escape(effect.source)}: Protected Vision даёт +5, Nictitating Membrane – +1/уровень; DR не влияет.</p>`+
       select('distance','Дистанция',[['within','В пределах 1/2D ('+effect.halfRange+' ярдов)'],['beyond','Дальше 1/2D (+3)']])+
@@ -243,7 +243,7 @@ async function askProfileAfflictionConditions(effect,runtime,actor){
     stunner?{dr:nonnegativeLevel(form.elements.dr.value),limb:form.elements.limb.checked,hitLocation:locations[Number(form.elements.localDR.value)]?.name??effect.hitLocation??''}:
       {sealed:form.elements.sealed.checked,nervousSystem:form.elements.nervousSystem.checked,
         ...(form.elements.killjoy?{killjoy:form.elements.killjoy.checked}:{}),...(form.elements.noVitals?{noVitals:form.elements.noVitals.checked}:{})})});
-  const answer=await runtime.foundry.applications.api.DialogV2.wait({window:{title:'Условия сопротивления – '+effect.name},position:{width:460},modal:false,rejectClose:false,
+  const answer=await runtime.foundry.applications.api.DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Условия сопротивления – '+effect.name},position:{width:460},modal:false,rejectClose:false,
     content:`<p><strong>${escape(actor.name)}</strong></p><label>Дистанция<select name="distance"><option value="within">В пределах 1/2D (${effect.halfRange} ярдов)</option><option value="beyond">Дальше 1/2D (+3)</option></select></label>`+
       (psionic?`<label>Mind Shield: уровень<input type="number" name="mindShield" min="0" max="1000" step="1" value="${defaults.mindShield}"></label>`+
         check('iqZero','IQ 0 (иммунитет)',defaults.iqZero)+check('digitalMind','Digital Mind (иммунитет)',defaults.digitalMind)+
@@ -271,7 +271,7 @@ async function askArmorAfflictionConditions(effect,runtime,actor){
   let ht='';if(disruptor){try{ht=resistanceAttribute(actor,'HT');}catch{}}
   const read=form=>({dr:nonnegativeLevel(form.elements.dr.value),...(disruptor?{ht:form.elements.ht.value,sm:form.elements.sm.value,
     distance:form.elements.distance.value,sealed:form.elements.sealed.checked,exposed:form.elements.exposed.checked}:{})});
-  const answer=await runtime.foundry.applications.api.DialogV2.wait({window:{title:'Условия сопротивления – '+effect.name},position:{width:460},modal:false,rejectClose:false,
+  const answer=await runtime.foundry.applications.api.DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Условия сопротивления – '+effect.name},position:{width:460},modal:false,rejectClose:false,
     content:`<p><strong>${escape(actor?.name??'Электрическая система без Actor')}</strong></p>`+
       (disruptor?`<label>HT<input name="ht" type="number" min="1" max="100000" step="1" value="${ht}" required></label>`+
         `<label>SM (пустое = 0)<input name="sm" type="number" min="-1000" max="1000" step="1" value=""></label>`+
@@ -297,7 +297,7 @@ async function askElectricalConditions(effect,runtime,actor){
   const locations=electricalResistanceLocations(actor),matches=locations.map((v,i)=>normalizeName(v.name)===normalizeName(effect.hitLocation)?i:-1).filter(i=>i>=0);
   const selected=matches.length===1?matches[0]:-1,initial=locations[selected]?.dr??0;
   const read=form=>({distance:form.elements.distance.value,dr:nonnegativeLevel(form.elements.dr.value),electrical:form.elements.electrical.checked});
-  const answer=await runtime.foundry.applications.api.DialogV2.wait({window:{title:'Условия сопротивления – '+effect.name},position:{width:460},modal:false,rejectClose:false,
+  const answer=await runtime.foundry.applications.api.DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Условия сопротивления – '+effect.name},position:{width:460},modal:false,rejectClose:false,
     content:`<p><strong>${escape(actor.name)}</strong></p><p>Для одного фактического попадания; ожог не обязан пробить DR. UT119.</p>`+
       `<label>Поражённая локация<select name="localDR"><option value="-1">Указать DR вручную</option>${locations.map((v,i)=>`<option value="${i}"${selected===i?' selected':''}>${escape(v.name)}${v.dr===null?' – DR неоднозначен':' (DR '+v.dr+')'}</option>`).join('')}</select></label>`+
       `<label>DR поражённой локации<input name="dr" type="number" min="0" max="100000" step="1" value="${initial}"></label>`+

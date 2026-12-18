@@ -14,7 +14,7 @@ import {HT_TEAR_SPRAY_MODE} from './biochemical-integration.js';
 import {AmmoService} from './ammo-service.js';
 import { performActionWithoutGgaConfirmation as performMeleeActionWithoutConfirmation } from './gga-roll-confirmation.js';
 import { createGgaDamageWithEasterEgg } from "./damage-result-easter-egg.js";
-import { buildAttackModifierBreakdownHtml, buildCompactAttackModifiers, executeWithCapturedRollMessage, executePreparedGgaRoll } from "./prepared-gga-roll.js";
+import { buildAttackModifierBreakdownHtml, buildCompactAttackModifiers, executeWithCapturedRollMessage, executePreparedGgaRoll, performModuleGgaAction } from "./prepared-gga-roll.js";
 import { resolveRuntimeAttackProfile, newAttackId } from "./attack-profile-runtime.js";
 import { AttackProfileResolver, createShotSnapshot } from "./attack-profile-resolver.js";
 import { resolveStrengthDamage } from './strength-service.js';
@@ -561,7 +561,7 @@ export async function executeNativeMeleeAttack({ actor, sourceAttack, effectiveS
   const contextBreakdown = attackContext
     ? `<details class="olegurps-attack-context"><summary style="cursor:pointer">Условия атаки</summary><div>${attackContext}</div></details>` : "";
   const displayText = [contextBreakdown, modifierBreakdown].filter(Boolean).join("");
-  const perform = () => performMeleeActionWithoutConfirmation(() => globalThis.GURPS.performAction({
+  const perform = () => performMeleeActionWithoutConfirmation(() => performModuleGgaAction({
     type: "attack",
     name: actionName,
     isMelee: true,

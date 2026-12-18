@@ -121,7 +121,7 @@ export function buildFireSkillBreakdownHtml(payload, escapeHTML) {
     : "";
 }
 
-export async function openAmmoManager() {
+export async function openAmmoManager({actor: requestedActor = null} = {}) {
   const ApplicationV2 = foundry?.applications?.api?.ApplicationV2;
   const DialogV2 = foundry?.applications?.api?.DialogV2;
 
@@ -141,13 +141,6 @@ export async function openAmmoManager() {
 
   const controlled = canvas?.tokens?.controlled ?? [];
 
-  if (controlled.length === 0) {
-    ui.notifications.error(
-      "Токен не выбран. Выделите один токен и запустите макрос снова."
-    );
-    return;
-  }
-
   if (controlled.length > 1) {
     ui.notifications.error(
       "Выбрано несколько токенов. Выделите только один токен."
@@ -155,13 +148,11 @@ export async function openAmmoManager() {
     return;
   }
 
-  const token = controlled[0];
-  const actor = token?.actor;
+  const token = controlled[0] ?? null;
+  const actor = token ? token.actor : requestedActor ?? game.user.character ?? GURPS.LastActor;
 
   if (!actor) {
-    ui.notifications.error(
-      "У выбранного токена не найден связанный персонаж."
-    );
+    ui.notifications.error(moduleText('OleGURPS.FireActorRequired'));
     return;
   }
 
@@ -173,6 +164,7 @@ export async function openAmmoManager() {
   }
 
   const fireService = new FireService({ actor, token });
+  const shooterKey = token?.document?.id ?? token?.id ?? actor.id;
   const { getRangeBands, getGgaTargetRangeRecommendation, getTargetRangeRecommendation, getFireModeState,
     getTaggedModifierSettings, calculateEffectiveFireSkill, calculateEffectiveFireSkillDetails, getFireBonuses } =
       createFireControlContext({ token, fireService });
@@ -942,7 +934,7 @@ export async function openAmmoManager() {
     try {
       const readyThrownAmmoKey=rawShotOptions.maRanged?.kind?.startsWith('thrown')?
         rawShotOptions.readyThrownAmmoKey??ammoService.readAttackAmmunition(weaponId)?.ammoKey:null;
-      result = await ammoService.executeShot({ weaponId, attackId, readyThrownAmmoKey,
+      result = await ammoService.executeShot({ weaponId, attackId, readyThrownAmmoKey, tracksShotMessage: true,
         prepare: ({ state: current, ammunition }) => {
           const context = getWeaponContext(current, weaponId);
           weapon = context.weapon;
@@ -969,7 +961,7 @@ export async function openAmmoManager() {
               ...(shotOptions.maRanged?{maCombatOptions:shotOptions.maRanged}:{}),
               fluidDoses:shotOptions.fluidDoses??1,fluidBounces:shotOptions.fluidBounces??0,
               supportSelection:shotOptions.supportSelection??null,braced:shotOptions.braced,
-              tokenId: token.id, hitLocation: shotOptions.hitLocationLabel, physicalShots: shotOptions.physicalShots, effectiveSkill: shotOptions.effectiveSkill,
+              tokenId: token?.id ?? null, hitLocation: shotOptions.hitLocationLabel, physicalShots: shotOptions.physicalShots, effectiveSkill: shotOptions.effectiveSkill,
               manualGuidanceConfirmed: rawShotOptions.manualGuidanceConfirmed === true,
               duckArc:rawShotOptions.duckArc??null,
               areaPoint:rawShotOptions.areaPoint??null,areaSquaredScatter:rawShotOptions.areaSquaredScatter===true,physicalDistance:shotOptions.physicalDistance,
@@ -983,7 +975,7 @@ export async function openAmmoManager() {
                 closeDamageMultiplier: shotOptions.closeDamageMultiplier, damageApplication: "native-GGA-GM-selection" } } });
           return { profile, amount: shotOptions.physicalShots };
         },
-        execute: async ({ profile }) => {
+        execute: async ({ profile, beforeShotMessage }) => {
           const option=shotOptions.maRanged;
           let maRangedReceipt;
           if(option?.kind==='quickBow'){
@@ -1022,7 +1014,7 @@ export async function openAmmoManager() {
               }
             }
           }
-          const options = { ...shotOptions, attackProfile: profile, attackId, resourceTiming: "after-attack" };
+          const options = { ...shotOptions, attackProfile: profile, attackId, resourceTiming: "after-attack", beforeShotMessage };
           const roll=await (rollAttack?.platformRules?.areaAttack || visibility?.mode === "unseen" && visibility.blindFireHex ||
             visibility?.mode === "blind" && !visibility.knownLocation
             ? withClearedFoundryTargets(() => executeRangedAttack(rollAttack, options))
@@ -1119,7 +1111,7 @@ export async function openAmmoManager() {
       const fuel=lpProfile(weapon);
       const charge = fuel?(readLPFuel(weapon)?.remainingUnits??0)/4:readWeaponBattery(weapon)?.charge ?? 0;
       if (!charge) return false;
-      const data = await DialogV2.input({window:{title:(fuel?lpText('Spend'):moduleText('OleGURPS.PaintBattery.Spend'))},
+      const data = await DialogV2.input({classes: ["olegurps-qol"], window:{minimizable: true, title:(fuel?lpText('Spend'):moduleText('OleGURPS.PaintBattery.Spend'))},
         content:`<label>${escapeHTML((fuel?lpText('Amount'):moduleText('OleGURPS.PaintBattery.Amount')))}<input type="number" name="charge" min="${fuel?0.25:1}" max="${charge}" step="${fuel?0.25:1}" required></label>`,
         ok:{label:(fuel?lpText('Spend'):moduleText('OleGURPS.PaintBattery.Spend'))},rejectClose:false,modal:false});
       if (!data) return false;
@@ -1135,7 +1127,7 @@ export async function openAmmoManager() {
     if (loaded <= 0) throw Error("Установленный магазин пуст.");
 
     const data = await DialogV2.input({
-      window: { title: `Списать патроны: ${weapon.name}` },
+      classes: ["olegurps-qol"], window: { minimizable: true, title: `Списать патроны: ${weapon.name}` },
       position: { width: 480 },
       content: `
         <style>
@@ -1235,11 +1227,11 @@ export async function openAmmoManager() {
     const referenceKey = getAttackOverrideKey(reference);
     if (!referenceKey) return;
     const preparations = [...OPEN_FIRE_PREPARATIONS.values()].filter(preparation =>
-      preparation.token?.actor?.id === actor.id && getAttackOverrideKey(preparation.weapon?.attackRef) === referenceKey);
+      preparation.actor?.id === actor.id && getAttackOverrideKey(preparation.weapon?.attackRef) === referenceKey);
     const effectiveAttacks = preparations.length ? getRangedAttacks(state) : [];
 
     for (const preparation of OPEN_FIRE_PREPARATIONS.values()) {
-      if (preparation.token?.actor?.id !== actor.id) continue;
+      if (preparation.actor?.id !== actor.id) continue;
       if (getAttackOverrideKey(preparation.weapon?.attackRef) !== referenceKey) continue;
       preparation.weapon = state.weapons.find(weapon => weapon.id === preparation.weapon.id) ?? preparation.weapon;
       const effectiveAttack = withWeaponBond(resolveAttack(preparation.weapon.attackRef, effectiveAttacks), preparation.weapon);
@@ -1252,7 +1244,7 @@ export async function openAmmoManager() {
     }
 
     for (const assistant of refreshAssistants ? OPEN_ASSISTANTS.values() : []) {
-      if (assistant.token?.actor?.id !== actor.id || !assistant.rendered) continue;
+      if (assistant.actor?.id !== actor.id || !assistant.rendered) continue;
       assistant.setManagerState(state);
       await assistant.refreshContent();
     }
@@ -1267,7 +1259,7 @@ export async function openAmmoManager() {
     const draft = new WeaponConfigurationDraft({ actor, state, attacks, existing,
       catalogs: api?.catalogs, bindings: api?.weaponCatalogBindings, ammunition: api?.ammunitionCompatibility });
     const data = await DialogV2.wait({
-      window: { title: existing ? `${weaponText("Configure")}: ${existing.name}` : weaponText("Add"), resizable:true },
+      classes: ["olegurps-qol"], window: { minimizable: true, title: existing ? `${weaponText("Configure")}: ${existing.name}` : weaponText("Add"), resizable:true },
       position: { width: 720 },
       content: weaponConfigurationHTML(draft),
       render: (_event, dialog) => {
@@ -1314,7 +1306,7 @@ export async function openAmmoManager() {
     if (!weapon) return false;
 
     const confirmed = await DialogV2.confirm({
-      window: { title: "Удалить настройку оружия" },
+      classes: ["olegurps-qol"], window: { minimizable: true, title: "Удалить настройку оружия" },
       content: weapon.standaloneWeaponId ? `<p>${escapeHTML(weapon.name)}</p><p>${escapeHTML(standaloneText("ConfirmDelete"))}</p>` : `
         <p>
           Удалить «<strong>${escapeHTML(weapon.name)}</strong>» из менеджера патронов?
@@ -1360,7 +1352,7 @@ export async function openAmmoManager() {
     `;
 
     const data = await DialogV2.input({
-      window: { title: "Настройки сообщений в чат" },
+      classes: ["olegurps-qol"], window: { minimizable: true, title: "Настройки сообщений в чат" },
       position: { width: 680 },
       content: `
         <style>
@@ -1530,7 +1522,7 @@ export async function openAmmoManager() {
       return null;
     }
 
-    const preparationKey = `${canvas?.scene?.id ?? "scene"}:${token.document?.id ?? token.id}:${weapon.id}`;
+    const preparationKey = `${token ? canvas?.scene?.id ?? "scene" : "theatre"}:${shooterKey}:${weapon.id}`;
     if(attack.ltProcedure&&attack.ltProcedure!=='ranged'){
       const {openLTPersonalProcedure}=await import('./lt-personal-procedure.js');
       return openLTPersonalProcedure({actor,token,weaponId:weapon.id,onUpdate:()=>managerApp?.render?.({force:true})});
@@ -1573,7 +1565,7 @@ export async function openAmmoManager() {
       return ammunition?.available?[{weaponId:entry.id,ammoKey:ammunition.ammoKey??null,available:ammunition.available,label:choice.name}]:[];
     });
     preparation = new FirePreparationApp({
-      token,
+      actor, token,
       weapon,
       attack,
       rangeBands,
@@ -2298,7 +2290,7 @@ export async function openAmmoManager() {
                     Огонь
                   </button>
 
-                  <button type="button" data-ammo-action="special-fire-modes" data-weapon-id="${weapon.id}" ${beam||weapon.standaloneWeaponId && standaloneAvailableRounds(weapon) === Infinity ? "disabled" : ""}>
+                  <button type="button" data-ammo-action="special-fire-modes" data-weapon-id="${weapon.id}" ${!token||weapon.standaloneWeaponId && standaloneAvailableRounds(weapon) === Infinity ? "disabled" : ""}>
                     <i class="fa-solid fa-burst"></i>
                     \u0420\u0435\u0436\u0438\u043c\u044b \u0441\u0442\u0440\u0435\u043b\u044c\u0431\u044b
                   </button>
@@ -2374,7 +2366,7 @@ export async function openAmmoManager() {
   }
 
   async function openManager() {
-    const assistantKey = `${canvas?.scene?.id ?? "scene"}:${token.document?.id ?? token.id}`;
+    const assistantKey = `${token ? canvas?.scene?.id ?? "scene" : "theatre"}:${shooterKey}`;
     const existing = OPEN_ASSISTANTS.get(assistantKey);
     if (existing?.rendered) {
       existing.bringToFront();
@@ -2401,9 +2393,9 @@ export async function openAmmoManager() {
     let actorHook = null;
     let visibilityHook = null;
     const app = new WeaponAssistantApp({
-      token,
+      actor, token,
       managerState: persistentState,
-      title: `Патроны – ${token.name}`,
+      title: `Патроны – ${token?.name ?? actor.name}`,
       styles: MANAGER_CSS + PAINT_BATTERY_CSS,
       buildContent: buildManagerContent,
       buildWeaponCards: buildManagerCards,
@@ -2462,6 +2454,7 @@ export async function openAmmoManager() {
           return { changed: false, managerState: persistentState, message: "" };
         }
         if (action === "special-fire-modes") {
+          if (!token) return {changed:false};
           await openSpecialFireMenu(persistentState, weaponId, managerApp);
           return { changed: false, managerState: persistentState, message: "" };
         }
@@ -2528,6 +2521,6 @@ export async function openAmmoManager() {
     return app;
   }
 
-  await openManager();
+  return openManager();
 
 }

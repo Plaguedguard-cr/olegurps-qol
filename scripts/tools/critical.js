@@ -17,7 +17,7 @@ const esc=v=>globalThis.foundry?.utils?.escapeHTML(String(v??""))??String(v??"")
 export async function openCriticalTables() {
   const DialogV2 = foundry?.applications?.api?.DialogV2;
   if (!DialogV2) return ui.notifications.error("Этот инструмент требует DialogV2.");
-  const data=await DialogV2.input({window:{title:"Критические результаты"},position:{width:560},content:criticalTableSelectionHTML(esc),ok:{label:"Бросить",icon:"fa-solid fa-dice"},rejectClose:false,modal:false});
+  const data=await DialogV2.input({classes: ["olegurps-qol"], window:{minimizable: true, title:"Критические результаты"},position:{width:560},content:criticalTableSelectionHTML(esc),ok:{label:"Бросить",icon:"fa-solid fa-dice"},rejectClose:false,modal:false});
   if(data)return rollCriticalTable(String((data.object??data).table??""));
 }
 

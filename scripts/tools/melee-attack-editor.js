@@ -38,7 +38,7 @@ export async function openMeleeAttackEditor({DialogV2,actor,attack,manualAttack=
   let hook=null,revision=0;
   try {
     const result=await DialogV2.wait({
-      window:{title:'Параметры: '+attack.label,resizable:true},position:{width:540},
+      classes: ["olegurps-qol"], window:{minimizable: true, title:'Параметры: '+attack.label,resizable:true},position:{width:540},
       content:`<div class="standard-form gam-attack-editor gam-melee-editor">
         <div data-melee-profile-editor>${meleeProfileEditorHTML(profileContext,selection,esc,actor,manualAttack)}</div>
         ${profileContext?`<details class="gam-melee-manual-fields"><summary>Ручные параметры исходной атаки${manualAttack.meleeManualOverride?' – изменены':''}${attack.applyArmST?' · Arm ST':''}</summary>`:''}
@@ -77,14 +77,14 @@ export async function openMeleeAttackEditor({DialogV2,actor,attack,manualAttack=
             if(button.dataset.utMeleeResource==='contact')await executeUTMeleeContact({actor,attack:resolveMeleeProfile({actor,attack:manualAttack,selection,context:profileContext}),confirmed:root.querySelector('[data-ut-contact-confirm]')?.checked===true});
             else if(button.dataset.utMeleeResource==='settle'){
               const c=utMeleeResourceContext(actor,manualAttack,modeId),expectedResource=structuredClone(c.saved);
-              const answer=await DialogV2.wait({window:{title:'Проверить результат действия'},modal:false,rejectClose:false,content:'<p>Проверьте чат и фактическое действие. Завершённое действие сохраняет расход; незавершённое возвращает резерв. Повторного броска нет.</p>',buttons:[{action:'completed',label:'Действие завершено',callback:()=>({completed:true})},{action:'cancelled',label:'Действие не состоялось',callback:()=>({completed:false})},{action:'cancel',label:'Отмена',callback:()=>false}]});
+              const answer=await DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Проверить результат действия'},modal:false,rejectClose:false,content:'<p>Проверьте чат и фактическое действие. Завершённое действие сохраняет расход; незавершённое возвращает резерв. Повторного броска нет.</p>',buttons:[{action:'completed',label:'Действие завершено',callback:()=>({completed:true})},{action:'cancelled',label:'Действие не состоялось',callback:()=>({completed:false})},{action:'cancel',label:'Отмена',callback:()=>false}]});
               if(answer&&typeof answer==='object')await service.settleMeleeResource(manualAttack,{modeId,expectedResource,completed:answer.completed});
             }else if(button.dataset.utMeleeResource==='spend'){
-              const answer=await DialogV2.wait({window:{title:'Списать фактическую работу ресурса'},modal:false,rejectClose:false,content:'<label>Количество применений / секунд работы<input name="amount" type="number" min="1" step="1" value="1"></label>',buttons:[{action:'spend',label:'Списать',callback:(_e,b)=>({amount:Number(b.form.elements.amount.value)})},{action:'cancel',label:'Отмена',callback:()=>false}]});
+              const answer=await DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Списать фактическую работу ресурса'},modal:false,rejectClose:false,content:'<label>Количество применений / секунд работы<input name="amount" type="number" min="1" step="1" value="1"></label>',buttons:[{action:'spend',label:'Списать',callback:(_e,b)=>({amount:Number(b.form.elements.amount.value)})},{action:'cancel',label:'Отмена',callback:()=>false}]});
               if(answer&&typeof answer==='object')await service.executeMeleeResource({attack:manualAttack,modeId,attackId:generateId(),amount:answer.amount,execute:async()=>({rolled:true,manualSpend:true})});
             }else if(button.dataset.utMeleeResource==='payload'){
               const c=utMeleeResourceContext(actor,manualAttack,modeId),expectedResource=structuredClone(c.saved),requestId=generateId();
-              const payload=await DialogV2.wait({window:{title:'Установить одну внешнюю дозу'},modal:false,rejectClose:false,content:'<label>Фактически установленное содержимое<input name="payload" type="text" maxlength="2000"></label><p>Предыдущую дозу сначала используйте. Препарат не создаётся. Замена требует времени по источнику.</p>',buttons:[{action:'install',label:'Установить',callback:(_e,b)=>({payload:b.form.elements.payload.value})},{action:'cancel',label:'Отмена',callback:()=>false}]});
+              const payload=await DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Установить одну внешнюю дозу'},modal:false,rejectClose:false,content:'<label>Фактически установленное содержимое<input name="payload" type="text" maxlength="2000"></label><p>Предыдущую дозу сначала используйте. Препарат не создаётся. Замена требует времени по источнику.</p>',buttons:[{action:'install',label:'Установить',callback:(_e,b)=>({payload:b.form.elements.payload.value})},{action:'cancel',label:'Отмена',callback:()=>false}]});
               if(payload&&typeof payload==='object')await service.setMeleePayload(manualAttack,{modeId,requestId,expectedResource,payload:payload.payload});
             }else await confirmBatteryReplacement({actor,meleeAttack:manualAttack,modeId,ammoService:service,DialogV2});renderProfile();void update();}
           catch(error){globalThis.ui?.notifications?.warn?.(error.message);}finally{button.disabled=false;}

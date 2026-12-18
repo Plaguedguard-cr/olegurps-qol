@@ -39,3 +39,11 @@ test('UI awaits confirmed completion, rejects double click, keeps failed operati
     assert.equal(closes, 1); assert.deepEqual(closedOptions, { animate: false }); assert.equal(app._submitting, false);
   } finally { globalThis.Element = original; }
 });
+
+test('Actor updates during the shot are deferred before the Fire form is read or rendered', () => {
+  const actor = {id: 'shooter'};
+  const app = {actor, _submitting: true,
+    _captureFields: () => assert.fail('an in-flight shot should retain its form')};
+  FirePreparationApp.prototype._onActorUpdate.call(app, actor, {system: {conditions: {usermods: []}}});
+  assert.equal(app._actorRefreshAfterShot, true);
+});

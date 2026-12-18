@@ -192,7 +192,7 @@ export class TrademarkMoveEditorApp extends ApplicationV2 {
     if (["add", "remove", "up", "down"].includes(action)) return this.render({ force: true });
     if (action === "delete") {
       const confirmed = await globalThis.foundry.applications.api.DialogV2.confirm({
-        window: { title: "Фирменный приём" },
+        classes: ["olegurps-qol"], window: { minimizable: true, title: "Фирменный приём" },
         content: "<p>" + label("\\u0423\\u0434\\u0430\\u043b\\u0438\\u0442\\u044c \\u0441\\u043e\\u0445\\u0440\\u0430\\u043d\\u0451\\u043d\\u043d\\u044b\\u0439 Фирменный приём?") + "</p>"
       });
       if (!confirmed) return;

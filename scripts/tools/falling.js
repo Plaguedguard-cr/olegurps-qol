@@ -95,7 +95,7 @@ export async function openFallingDamage() {
   const previous = fallCollisionSettings(saved);
   let read;
   const answer = await DialogV2.wait({
-    window: { title: TITLE }, position: { width: 610 }, modal: false, rejectClose: false,
+    classes: ["olegurps-qol"], window: { minimizable: true, title: TITLE }, position: { width: 610 }, modal: false, rejectClose: false,
     content: fallingContent(previous),
     render: (_event, dialog) => { read = mountFallingDialog(dialog.element, previous); },
     buttons: [

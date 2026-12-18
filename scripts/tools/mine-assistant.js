@@ -1,5 +1,5 @@
 import {HT_MINES,LIMPET_BODIES,minePayloads,resolveMine} from './mine-catalog.js';
-import {readMines,requestMineOperation,canManageMine,mineResultHTML,MINE_SCOPE} from './mine-service.js';
+import {readMines,requestMineOperation,canManageMine,mineIsFinished,mineResultHTML,MINE_SCOPE} from './mine-service.js';
 import {mt as t,mineEscape as esc} from './mine-localization.js';
 import {utGrenadeChoices,utPayloadLabel} from './grenade-ut.js';
 import {utChemicalName,utSwarmName} from './ut-nomenclature.js';
@@ -22,7 +22,7 @@ export async function mountMineAssistant(root,{dialog,runtime=globalThis}={}){
   const check=(key,label,value=false)=>`<label class="og-grenade-check"><span>${esc(t(label))}</span><input data-mine-field="${key}" type="checkbox" ${value?'checked':''}></label>`;
   const button=(action,label,extra='')=>`<button type="button" data-mine-action="${action}" ${busy?'disabled':''} ${extra}>${esc(t(label))}</button>`;
   const selection=()=>draft.id==='ut'?{...draft,tl:Number(draft.tl)}:{id:draft.id};
-  const profile=()=>{try{return resolveMine(selection(),catalogs);}catch{return null;}};
+  const profile=()=>resolveMine(selection(),catalogs);
   const events=()=>readMines(rt).events.filter(e=>canManageMine(e,user,rt));
   const active=()=>events().find(e=>e.id===selected);
   const actorOptions=value=>opt('',t('None'),value)+game.actors.filter(a=>a.isOwner).map(a=>opt(a.id,a.name,value)).join('');
@@ -76,7 +76,10 @@ export async function mountMineAssistant(root,{dialog,runtime=globalThis}={}){
       <p>${esc(t('Geometry'))}</p>${targetCheck('coverChecked','Cover',target.coverChecked)}</details>${button('remove-target','Remove',`data-index="${index}"`)}</section>`;
   }
   function render(){
-    if(closed)return;const p=profile(),e=active(),hidden=new Set(user.getFlag(MINE_SCOPE,'mineHiddenHistory')??[]),history=events().filter(e=>e.state==='done'&&!hidden.has(e.id));
+    if(closed)return;
+    let p,validationError;
+    try {p=profile();} catch (error) {validationError=error.message;}
+    const e=active(),hidden=new Set(user.getFlag(MINE_SCOPE,'mineHiddenHistory')??[]),history=events().filter(e=>e.state==='done'&&!hidden.has(e.id));
     const payloads=minePayloads(catalogs,draft.bodyId,Number(draft.tl));
     panel.innerHTML=`<div class="og-mine-grid"><label>${esc(t('Model'))}<select data-mine-field="id">${HT_MINES.map(p=>opt(p.id,p.name,draft.id)).join('')}${opt('ut','Limpet Mine (UT147)',draft.id)}</select></label>
       <label>${esc(t('Actor'))}<select data-mine-field="actorId">${actorOptions(draft.actorId)}</select></label></div>
@@ -91,8 +94,13 @@ export async function mountMineAssistant(root,{dialog,runtime=globalThis}={}){
       <div class="og-mine-grid">${check('theatre','Theatre',draft.theatre)}${field('place','ManualPlace',draft.place,'text')}${p?.burstHeightFeet===null?field('heightFeet','Height',draft.heightFeet):p?'<p>'+esc(t('Height'))+': '+p.burstHeightFeet+'</p>':''}
       ${p?.directed?field('facing','Facing',draft.facing):''}${!draft.theatre?field('groundElevationFeet','GroundElevation',draft.groundElevationFeet):''}</div>
       ${p?.burstHeightFeet===null?'<p>'+esc(t('HeightUnknown'))+'</p>':''}
+      ${validationError?'<p role="status">'+esc(validationError)+'</p>':''}
       ${button(draft.theatre?'place':'pick',draft.theatre?'Place':'Pick',p?'':'disabled')}
-      <h4>${esc(t('Devices'))}</h4>${events().filter(e=>e.state!=='done').map(e=>`<div class="og-mine-device"><span>${esc(e.profile.name)} · ${esc(e.place||(!e.theatre?(game.scenes.get(e.map?.sceneId)?.name??t('Map')):t('Theatre')))}${e.profile.directed?' · '+e.facing+'°':''}</span>${button('select',e.state==='placed'?'Detonate':'Resume',`data-id="${esc(e.id)}"`)}</div>`).join('')||'<p>'+esc(t('Empty'))+'</p>'}
+      <h4>${esc(t('Devices'))}</h4>${events().filter(e=>!mineIsFinished(e)).map(e=>{
+        const attrs=`data-id="${esc(e.id)}"`;
+        return `<div class="og-mine-device"><span>${esc(e.profile.name)} · ${esc(e.place||(!e.theatre?(game.scenes.get(e.map?.sceneId)?.name??t('Map')):t('Theatre')))}${e.profile.directed?' · '+e.facing+'°':''}</span>
+          ${button('select',e.state==='placed'?'Detonate':'Resume',attrs)}${e.state==='placed'?button('remove-mine','RemoveMine',attrs):''}</div>`;
+      }).join('')||'<p>'+esc(t('Empty'))+'</p>'}
       ${e?`<section class="og-mine-resolution"><h4>${esc(e.profile.name)}</h4>${e.state==='placed'?`<label>${esc(t('Atmosphere'))}<select data-mine-atmosphere>${(e.profile.payloadEffect?['normal','very-thin','trace','vacuum']:['normal','trace','vacuum','water']).map(v=>opt(v,t({normal:'Normal','very-thin':'Thin',trace:'Trace',vacuum:'Vacuum',water:'Water'}[v]),atmosphere)).join('')}</select></label>
       ${targets.map((target,i)=>targetHTML(target,i,e.profile)).join('')}<div class="og-mine-grid">${button('add-target','Add')}${!e.theatre?button('scan','Scan'):''}</div>${button('confirm','Confirm')}`:
       `<p>${esc(t('Recovery'))}</p>${e.result?mineResultHTML(e):''}${button('resume','Resume')}${user.isGM?`<label>${esc(t('RecoveryNote'))}<input data-recovery-note></label>${[...(e.state==='calculating'?[{key:'calculation',state:'resolving'}]:e.receipts)].filter(r=>r.state==='resolving').map(r=>`<div>${esc(r.key)}${button('recover','Retry',`data-key="${esc(r.key)}" data-decision="retry"`)}${r.key!=='calculation'?button('recover','Done',`data-key="${esc(r.key)}" data-decision="done"`):''}</div>`).join('')}`:''}`}${button('cancel','Cancel')}</section>`:''}
@@ -103,16 +111,22 @@ export async function mountMineAssistant(root,{dialog,runtime=globalThis}={}){
     capture();if(busy)return;busy=true;
     try{
       if(['place','pick'].includes(action)){
+        const selectedProfile=profile();
+        if(selectedProfile.burstHeightFeet===null&&draft.heightFeet==='')throw Error(t('HeightUnknown'));
         let map=null;
         if(action==='pick'){
           const m=await import('./grenade-map.js');picker=new AbortController();map=await m.pickGrenadePoint({runtime:rt,signal:picker.signal});picker=null;if(!map)return;
           map.groundElevationFeet=Number(draft.groundElevationFeet);
         }
-        if(profile().burstHeightFeet===null&&draft.heightFeet==='')throw Error(t('HeightUnknown'));
-        await requestMineOperation('place',null,{selection:selection(),actorId:draft.actorId||null,theatre:action==='place',map,place:draft.place,facing:Number(draft.facing),heightFeet:profile().burstHeightFeet??Number(draft.heightFeet)},rt);
+        await requestMineOperation('place',null,{selection:selection(),actorId:draft.actorId||null,theatre:action==='place',map,place:draft.place,facing:Number(draft.facing),heightFeet:selectedProfile.burstHeightFeet??Number(draft.heightFeet)},rt);
         await user.setFlag(MINE_SCOPE,'minePreferences',structuredClone(draft));
       }
       if(action==='select'){selected=element.dataset.id;targets=[];}
+      if(action==='remove-mine'){
+        const id=element.dataset.id;
+        await requestMineOperation('remove',id,{},rt);
+        if(selected===id){selected=null;targets=[];}
+      }
       if(action==='add-target')targets.push({id:String(targets.reduce((n,t)=>Math.max(n,Number(t.id)||0),0)+1),name:'',distance:'',elevationFeet:'',coverChecked:false,inSector:false});
       if(action==='remove-target')targets.splice(Number(element.dataset.index),1);
       if(action==='scan'){const m=await import('./mine-map.js');targets=m.mineMapTargets(active(),rt);}

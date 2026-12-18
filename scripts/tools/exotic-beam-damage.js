@@ -1,4 +1,5 @@
 import { generateId } from "../random-id.js";
+import {withSceneLessDamageLayer} from './gga-scene-less-damage.js';
 // Source-scoped adjustments of native GGA Apply Damage instances. No system files,
 // global calculator prototypes, Actor traits, targets or resources are changed here.
 const SCOPE='olegurps-qol',installations=new WeakMap(),applications=new WeakMap();
@@ -114,7 +115,7 @@ export function installExoticBeamDamage(runtime=globalThis){
    const {default:ApplyDamageDialog}=await (runtime.__olegurpsExoticDamageLoader?.()??import('/systems/gurps/module/damage/applydamage.js'));
    // GGA's fixed default DOM id can reuse another open Apply instance. Each
    // source-scoped calculator must retain its own native form and listeners.
-   const app=new ApplyDamageDialog(this,data,{id:'olegurps-exotic-apply-'+generateId(runtime)});
+   const app=withSceneLessDamageLayer(runtime,()=>new ApplyDamageDialog(this,data,{id:'olegurps-exotic-apply-'+generateId(runtime)}));
    configureExoticDamageApplication(app,contracts[0],runtime);app.render(true);return app;
   }catch(e){runtime.ui?.notifications?.error?.(e.message);throw e;}
  };

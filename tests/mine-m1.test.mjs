@@ -22,6 +22,18 @@ function runtime(values=[]){
  Object.defineProperty(rt,'canvas',{get(){throw Error('canvas forbidden');}});return {rt,gm,owner,actor,messages,flags};
 }
 const expected={tmi35:['5dx8',null,0],ozm3:['5d','4d',5],smi35:['4dx2','4d',null],m16:['6dx2','4d',null],m86:['8d','2d',6],claymore:['6dx3',null,0],stingmore:['2d+1',null,0]};
+test('removing a placed mine is idempotent and never resolves or deletes another event',async()=>{
+ const f=runtime();
+ for(const [eventId,id] of [['a','tmi35'],['b','ozm3']])
+  await performMineOperation({operation:'place',eventId,input:{selection:{id},theatre:true}},f.owner,f.rt);
+ const remove={operation:'remove',eventId:'a'};
+ await assert.rejects(()=>performMineOperation(remove,{id:'stranger'},f.rt));
+ assert.equal((await performMineOperation(remove,f.owner,f.rt)).state,'removed');
+ assert.equal((await performMineOperation(remove,f.owner,f.rt)).state,'removed');
+ await assert.rejects(()=>performMineOperation({operation:'detonate',eventId:'a'},f.owner,f.rt));
+ assert.equal(readMines(f.rt).events.find(e=>e.id==='b').state,'placed');
+ assert.equal(f.messages.length,0);
+});
 for(const p of HT_MINES)test('HT189 exact '+p.id,()=>{assert.deepEqual([p.blast.formula,p.fragments?.formula??null,p.burstHeightFeet],expected[p.id]);assert.match(p.source,/189/);});
 test('all supported UT standard-body profiles resolve with existing payload source',()=>{
  let count=0;for(const body of LIMPET_BODIES)for(const tl of [9,10,11,12])for(const payload of minePayloads(catalogs,body.id,tl)){

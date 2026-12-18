@@ -73,7 +73,7 @@ async function askGrenadeConditions(effect,runtime,actor,context){
   if(e.family==='emp')extra+=check('electrical',t('EffectElectrical'),defaults.electrical)+field('dr',t('EffectDR'));
   if(['psi_bomb','message_psi_bomb','terror_psi_bomb'].includes(e.family))extra+=field('mindShield','Mind Shield',defaults.mindShield)+check('digitalMind',t('EffectDigitalMind'),defaults.digitalMind);
   if(e.family==='terror_psi_bomb')extra+=check('rule15',t('EffectRule15'));
-  return runtime.foundry.applications.api.DialogV2.wait({window:{title:t('EffectConditions')},position:{width:440},modal:false,rejectClose:false,
+  return runtime.foundry.applications.api.DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:t('EffectConditions')},position:{width:440},modal:false,rejectClose:false,
     content:`<p><strong>${esc(actor.name)}</strong></p>`+field('modifier',t('EffectModifier'))+field('distance',t('Distance'))+extra+`<p>${esc(t('ActorProtectionRead'))}</p>`,
     buttons:[{action:'roll',label:t('Roll'),default:true,callback:(_event,button)=>{const values=Object.fromEntries([...button.form.elements].filter(f=>f.name).map(f=>[f.name,f.type==='checkbox'?f.checked:f.type==='number'?Number(f.value):f.value]));return {...defaults,...values};}},{action:'cancel',label:t('CancelAction'),callback:()=>false}]});
 }
@@ -137,7 +137,7 @@ export async function resolveGrenadeComponents(message,runtime=globalThis){
   const field=(key,label,value=0)=>`<label>${esc(t(label))}<input name="${key}" type="number" min="0" step="${key==='distance'?'0.1':'1'}" value="${value}"></label>`;
   const check=(key,label)=>`<label class="og-grenade-check"><span>${esc(t(label))}</span><input name="${key}" type="checkbox"></label>`;
   const needsTarget=!!e.knockback;
-  const input=await runtime.foundry.applications.api.DialogV2.wait({window:{title:t('EffectConditions')},position:{width:440},modal:false,rejectClose:false,
+  const input=await runtime.foundry.applications.api.DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:t('EffectConditions')},position:{width:440},modal:false,rejectClose:false,
     content:field('distance','Distance')+(needsTarget?`<p>${esc(t('ChooseResistanceActor'))}</p>`:'')+
       (['thermobaric','vortex'].includes(e.family)?`<label>${esc(t('EffectAtmosphere'))}<select name="atmosphere">${['normal','very-thin','trace','vacuum'].map((v,i)=>`<option value="${v}">${esc(t(['EffectNormal','EffectVeryThin','EffectTrace','EffectVacuum'][i]))}</option>`).join('')}</select></label>`:'')+
       (e.family==='vortex'?check('gravity','EffectGravity')+field('objectExtent','ObjectExtent'):'')+
@@ -169,7 +169,7 @@ export const grenadeCheckSummary=row=>[row.actorName,row.immune?t('EffectNotAppl
 export async function clearGrenadeCheckHistory(event,runtime=globalThis){
   const rows=grenadeCheckHistory(event,runtime);if(!rows.length)return false;
   const actor=runtime.game.actors.get(event.actorId);if(!actor?.isOwner)throw Error(t('NoActor'));
-  const yes=await runtime.foundry.applications.api.DialogV2.confirm({window:{title:t('ClearCheckHistory')},content:`<p>${esc(t('ClearCheckHistoryQuestion'))}</p>`,modal:false,rejectClose:false});
+  const yes=await runtime.foundry.applications.api.DialogV2.confirm({classes: ["olegurps-qol"], window:{minimizable: true, title:t('ClearCheckHistory')},content:`<p>${esc(t('ClearCheckHistoryQuestion'))}</p>`,modal:false,rejectClose:false});
   if(!yes)return false;
   await withActorResourceWrite(actor,async()=>{if(!actor.isOwner)throw Error(t('NoActor'));await actor.update({['flags.'+scope+'.grenadeClearedChecks.'+event.id]:[...new Set([...(actor.getFlag(scope,'grenadeClearedChecks')?.[event.id]??[]),...rows.map(r=>r.id)])]});});return true;
 }

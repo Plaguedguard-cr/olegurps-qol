@@ -1045,7 +1045,7 @@ export class AmmoService {
   // Same queue as install/load/unload. Resolve, native execution and resource commit use one magazine.
   // A caller-supplied ID identifies an execution, not a request to roll it again.
   executeShot({ weaponId, attackId, prepare, execute, resourceTiming = "after-attack", deferConsumption = false,
-    sessionKey = null, readyThrownAmmoKey = null }) {
+    sessionKey = null, readyThrownAmmoKey = null, tracksShotMessage = false }) {
     if (!attackId) return Promise.reject(new Error("AttackIdRequired"));
     let executions = shotExecutions.get(this.actor);
     if (!executions) { executions = new Map(); shotExecutions.set(this.actor, executions); }
@@ -1274,7 +1274,23 @@ export class AmmoService {
         throw new Error("OutsideAmmunitionRange");
       profile=applyShotDamageOverride(profile, value=>globalThis.GURPS?.parselink?.(value));
       const reserved=await reserveShotId(this.actor,attackId,weaponId);
-      const result = await execute({...prepared, profile});
+      let messageAttempted = !tracksShotMessage;
+      let result;
+      try {
+        result = await execute({...prepared, profile, beforeShotMessage: () => { messageAttempted = true; }});
+      } catch (error) {
+        // A pre-publication failure can safely release its reservation. An
+        // ambiguous ChatMessage write retains the intent for reconciliation.
+        if (!messageAttempted) {
+          try {
+            if (reserved) await cancelShotId(this.actor, attackId);
+            executions.delete(attackId);
+          } catch (releaseError) {
+            console.error('OleGURPS QOL | Shot reservation cleanup:', releaseError);
+          }
+        }
+        throw error;
+      }
       if (!result?.rolled){if(reserved)await cancelShotId(this.actor,attackId);return { ...result, profile, spent: 0 };}
       if(profile.weaponStrength&&Number.isFinite(result.rollData?.weaponStrengthDelta))
         profile=immutableCopy({...profile,weaponStrength:{...profile.weaponStrength,transmittedDelta:result.rollData.weaponStrengthDelta}});

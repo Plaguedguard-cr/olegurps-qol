@@ -41,13 +41,14 @@ export class WeaponAssistantApp extends ApplicationV2 {
     position: { width: 820, height: "auto" }
   };
 
-  constructor({ token, managerState, title, buildContent, buildWeaponCards, handleAction, styles, onClose }, options = {}) {
+  constructor({ token, actor = token?.actor, managerState, title, buildContent, buildWeaponCards, handleAction, styles, onClose }, options = {}) {
     super({
       ...options,
-      id: options.id ?? `olegurps-shooting-assistant-${token.id}`,
+      id: options.id ?? `olegurps-shooting-assistant-${token?.id ?? actor.id}`,
       window: { title, resizable: true, ...(options.window ?? {}) }
     });
     this.token = token;
+    this.actor = actor;
     this.managerState = managerState;
     this.buildContent = buildContent;
     this.buildWeaponCards = buildWeaponCards;

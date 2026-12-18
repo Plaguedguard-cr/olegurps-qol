@@ -489,14 +489,17 @@ test("Spraying Fire retries failed session cleanup without consuming new-format 
 
 test("Fire Control Actor refresh projects new capacity and remaining rounds without modifying GGA", async () => {
   const { FirePreparationApp } = await import("../scripts/tools/fire-preparation-app.js");
+  const { TargetingService } = await import("../scripts/tools/targeting-service.js");
   const weapon = inventory(), magazine = addMagazines(weapon, 40);
   operate(weapon, "add-stock", { ammoKey: typeA.key, amount: 60 });
   operate(weapon, "load", { magazineId: magazine.id, ammoKey: typeA.key, amount: 23 });
   operate(weapon, "install", { magazineId: magazine.id });
   const fx = fixture(weapon), original = structuredClone(fx.actor.system);
+  const targetingService = await TargetingService.create();
   const app = Object.create(FirePreparationApp.prototype);
   Object.assign(app, { actor: fx.actor, mode: "weapon", weapon: { id: "weapon", capacity: 30, magazines: [30], loadedIndex: 0 },
-    attack: { name: "Gun", level: 13 }, _captureFields() {}, render() {} });
+    attack: { name: "Gun", level: 13 }, targetingService, _targetingServices: new Map([[targetingService.bodyplan, targetingService]]),
+    fireState: { hitLocation: targetingService.getDefaultSelection() }, _captureFields() {}, render() {} });
   app._onActorUpdate(fx.actor);
   assert.equal(app.weapon.capacity, 40); assert.equal(app.weapon.magazines[0], 23);
   assert.deepEqual(fx.actor.system, original);

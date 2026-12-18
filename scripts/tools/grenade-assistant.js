@@ -26,6 +26,8 @@ export function grenadeProfileHTML(profile) {
 }
 export function grenadeResultHTML(event){
   if(!event?.outcome)return '';
+  if(event.outcome.placement==='manual')return `<strong>${esc(grenadeDisplayName(event.profile))} – ${esc(t('ManuallyPlaced'))}</strong>
+    <div>${esc(t('Place'))}: ${esc(grenadeActualPlace(event))}</div>`;
   const s=event.outcome.scatter,actual=event.defense?.scatter??s;
   const settled=s.needsReview&&event.adjudications?.some(a=>a.note);
   const result=settled?t('DecisionSaved'):s.needsReview?t('Review'):s.criticalSuccess?'Критическое попадание':s.success?t('Hit'):t('Miss');
@@ -41,7 +43,7 @@ export function grenadeResultHTML(event){
 export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=null}) {
   const user=game.user,catalogs=globalThis.OleGURPSQOL?.catalogs;await catalogs?.load();
   const saved=user.getFlag('olegurps-qol','grenadePreferences')??{},actors=()=>game.actors.filter(a=>a.isOwner);
-  let draft={programming:'now',tamperMode:'command',smartDelay:2,codeAccess:false,theatre:saved.theatre!==false,actorId:actors()[0]?.id??'',id:'',bodyId:'hand64',payloadId:'',tl:9,target:'ground',distance:1,modifier:0,
+  let draft={placement:'throw',programming:'now',tamperMode:'command',smartDelay:2,codeAccess:false,theatre:saved.theatre!==false,actorId:actors()[0]?.id??'',id:'',bodyId:'hand64',payloadId:'',tl:9,target:'ground',distance:1,modifier:0,
     base:'',st:'',rangeBonus:'',fuseMode:'time',delay:2,place:'',facing:0,seconds:1,smart:false,hardImpact:false,familiar:false,bounce:false,special:false,dodgeMargin:'',chemicalId:'',swarmType:'',setting:'',message:'',durationValue:'',durationUnit:'minutes',payloadNote:'',...saved.draft};
   draft.theatre=saved.theatre!==false;
   if(draft.id==='ut')draft=normalizeUTGrenadeSelection(draft,catalogs);
@@ -56,6 +58,7 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
   const profile=()=>{try{return resolveHandGrenade(selection(),catalogs);}catch{return null;}};
   const events=()=>actor()?readGrenades(actor()):{clock:{elapsed:0},events:[]};
   const find=id=>events().events.find(e=>e.id===id),current=()=>find(currentId);
+  const manualPlacement=()=>(current()?current().placement:draft.placement)==='manual';
   if(!['prepared','armed','resolving'].includes(current()?.state))currentId=null;
   if(currentId)resultId=null;
   else if(!Object.hasOwn(saved,'resultId'))resultId=events().events.filter(e=>e.outcome).at(-1)?.id??null;
@@ -68,7 +71,7 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
   const section=(key,label,content)=>`<details data-gren-section="${key}" ${expanded.has(key)?'open':''}><summary>${esc(t(label))}</summary>${content}</details>`;
   const recordResult=(event,group)=>event.outcome?section('event-'+group+'-'+event.id,'Result',grenadeResultHTML(event)):'';
   let writes=Promise.resolve();
-  const remember=()=>{const value={theatre:draft.theatre,recent:structuredClone(recent),currentId,resultId,aim:draft.theatre?null:{origin:structuredClone(origin),target:structuredClone(targetPoint),distance:Number(draft.distance),facing:Number(draft.facing),place:draft.place},draft:{actorId:draft.actorId,id:draft.id,bodyId:draft.bodyId,payloadId:draft.payloadId,tl:Number(draft.tl),smart:draft.smart,programming:draft.programming,fuseMode:draft.fuseMode,delay:draft.delay,smartDelay:draft.smartDelay,tamperMode:draft.tamperMode,...extraSelection()}};
+  const remember=()=>{const value={theatre:draft.theatre,recent:structuredClone(recent),currentId,resultId,aim:draft.theatre?null:{origin:structuredClone(origin),target:structuredClone(targetPoint),distance:Number(draft.distance),facing:Number(draft.facing),place:draft.place},draft:{placement:draft.placement,actorId:draft.actorId,id:draft.id,bodyId:draft.bodyId,payloadId:draft.payloadId,tl:Number(draft.tl),smart:draft.smart,programming:draft.programming,fuseMode:draft.fuseMode,delay:draft.delay,smartDelay:draft.smartDelay,tamperMode:draft.tamperMode,...extraSelection()}};
     writes=writes.catch(()=>{}).then(()=>user.setFlag('olegurps-qol','grenadePreferences',value));return writes;};
   function read(){for(const e of panel.querySelectorAll('[data-gren-field]'))draft[e.dataset.grenField]=e.type==='checkbox'?e.checked:e.value;}
   function skillDefaults(){const s=grenadeSkills(actor(),draft.target);draft.base=Number.isFinite(s.base)?s.base:'';draft.st=Number.isFinite(s.st)?s.st:'';draft.rangeBonus=s.rangeBonus;skillLabel=s.label;}
@@ -88,7 +91,7 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
       if(position.actorId!==draft.actorId){currentId=null;resultId=null;targetPoint=null;draft.inventory=null;clearTarget();clearTarget=()=>{};}
       if(targetPoint&&targetPoint.sceneId!==position.sceneId){targetPoint=null;clearTarget();clearTarget=()=>{};}
       origin=position;draft.actorId=position.actorId;draft.facing=position.facing;skillDefaults();
-      if(targetPoint)draft.distance=map.measureGrenadeDistance(origin,targetPoint);
+      if(!manualPlacement()&&targetPoint)draft.distance=map.measureGrenadeDistance(origin,targetPoint);
     }
   }
   function selectorHTML(p){
@@ -152,7 +155,7 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
     return `<div class="og-grenade-actions">${map?(point?actionButton('mark','ShowMap',e):'')+actionButton(e.detonation?'explosion-position':'position',e.detonation?'ExplosionPlace':'MoveMarker',e)+actionButton('remove-mark','RemoveMarker',e):!e.detonation?actionButton('position','ResultPlace',e):''}
       ${e.detonation?actionButton('calculate-event','Calculate',e)+(!map?actionButton('explosion-position','ExplosionPlace',e):''):''}
       ${['manual','command','impact','anti-tamper'].includes(e.fuse.mode)&&['armed','waiting'].includes(e.state)?actionButton('trigger','Trigger',e):''}
-      ${e.state==='waiting'&&e.outcome?.check.area===0&&e.outcome.scatter.success&&!e.outcome.scatter.criticalSuccess&&!e.profile.molotov&&!e.defense?actionButton('dodge','ApplyDodge',e):''}</div>`;
+      ${e.state==='waiting'&&e.outcome?.check?.area===0&&e.outcome.scatter.success&&!e.outcome.scatter.criticalSuccess&&!e.profile.molotov&&!e.defense?actionButton('dodge','ApplyDodge',e):''}</div>`;
   }
   function reviewHTML(event){if(!user.isGM||!['needs-review','resolving'].includes(event.state))return '';
     return section('review-'+event.id,'Recovered',`<div class="og-grenade-fields">${input('note','Note','text')}${input('reviewPlace','Place','text')}${event.resourcePending||event.state==='resolving'?check('released','Released')+check('resourceConfirmed','ResourceConfirmed'):''}${actionButton('correct','Correct',event)}</div>`);
@@ -168,23 +171,25 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
     const primary=event?.state==='prepared'?'arm':event?.state==='armed'?'throw':event?.state==='resolving'?null:'prepare';
     const configure=primary==='arm'&&(event.profile.configurationReady??0)>(event.configurationReadyDone??0);
     const step=event?.programming&&primary==='arm'?grenadeReadyStep(event):null;
-    const primaryLabel=step?t({'payload-ready':'ConfigureYield','draw-ready':'DrawGrenade','pin-ready':'PullSmartPin','activation-ready':'ActivateSmart','program-ready':'ProgramReady'}[step.kind])+(step.total>1?' '+(step.done+1)+'/'+step.total:''):configure?t('ConfigureYield'):primary==='arm'?`${t('Arm')}${event.fuse.ready>1?' '+((event.armingReady??0)+1)+'/'+event.fuse.ready:''}`:t(primary==='throw'?'Throw':draft.smart?'PrepareSmart':'Prepare');
+    const manual=manualPlacement();
+    const primaryLabel=step?t({'payload-ready':'ConfigureYield','draw-ready':'DrawGrenade','pin-ready':'PullSmartPin','activation-ready':'ActivateSmart','program-ready':'ProgramReady'}[step.kind])+(step.total>1?' '+(step.done+1)+'/'+step.total:''):configure?t('ConfigureYield'):primary==='arm'?`${t('Arm')}${event.fuse.ready>1?' '+((event.armingReady??0)+1)+'/'+event.fuse.ready:''}`:t(primary==='throw'?(manual?'PlaceManually':'Throw'):draft.smart?'PrepareSmart':'Prepare');
     panel.innerHTML=`${check('theatre','Theatre')}
       <label>${esc(t('Actor'))}<select data-gren-field="actorId" ${event?'disabled':''}>${option('',t('NoActor'),draft.actorId)}${actors().map(a=>option(a.id,a.name,draft.actorId)).join('')}</select></label>
+      <label>${esc(t('PlacementMethod'))}<select data-gren-field="placement" ${event?'disabled':''}>${option('throw',t('ThrowMethod'),manual?'manual':'throw')}${option('manual',t('ManualMethod'),manual?'manual':'throw')}</select></label>
       ${selectorHTML(p)}
       ${draft.id==='ut'&&!event?`<div class="og-grenade-ut"><label>${esc(t('UTBody'))}<select data-gren-field="bodyId">${UT_GRENADE_BODIES.map(b=>option(b.id,utBodyLabel(b)+' ('+t('TLByPayload')+')',draft.bodyId)).join('')}</select></label>${input('tl','TL','number','min="9" max="12" step="1" title="'+esc(t('TLHint'))+'"')}<label class="og-grenade-ut-payload">${esc(t('Payload'))}<select data-gren-field="payloadId">${option('',t('None'),draft.payloadId)}${utGrenadePayloads(catalogs,draft.bodyId,Number(draft.tl)).map(p=>option(p.id,grenadeTLLabel(utPayloadLabel(p),{...p,tl:p.min_tl,tlRange:typeof p.max_tl==='number'&&p.max_tl>p.min_tl?[p.min_tl,p.max_tl]:undefined}),draft.payloadId)).join('')}</select></label></div>${extraHTML()}`:''}
       ${p?`<div class="og-grenade-profile"><div>${esc(p.primary??(p.blast?scalar(p.blast)+' ex':'Особый эффект'))}${p.fragments?' | Осколки: '+esc(scalar(p.fragments)):''}${p.radius!=null?' | Радиус: '+p.radius+' ярд.':''}</div>
         <div>${esc(t('FuzeReady'))}: ${event?.fuse.ready??p.ready} Ready · ${esc(t('Fuse'))}: ${esc(grenadeDelayText(p))}</div>
         ${section('profile','Properties',grenadeProfileHTML(p))}</div>`:''}
-      ${draft.theatre?`<div class="og-grenade-row">${input('distance','Distance','number','min="0" step="0.1"')}${input('place','Place','text')}</div>`:
-        `<div class="og-grenade-map"><div class="og-grenade-row">${button('map','ChoosePoint')}${!origin?.tokenId?button('map-origin','ChooseOrigin'):''}</div>
-          <small>${esc(origin?.tokenId?t('OriginToken'):origin?t('DirectionManual'):t('NoOrigin'))}</small>
-          ${targetPoint?'<div>'+esc(t('PointChosen'))+' · '+Number(draft.distance)+' ярд.</div>':''}${picking?'<strong role="status">'+esc(t('PickHint'))+'</strong>':''}</div>`}
-      <div class="og-grenade-row"><label>${esc(skillLabel)}<input data-gren-field="base" type="number" step="1" value="${esc(draft.base)}"></label>
+      ${draft.theatre?`<div class="og-grenade-row">${manual?'':input('distance','Distance','number','min="0" step="0.1"')}${input('place','Place','text')}</div>`:
+        `<div class="og-grenade-map"><div class="og-grenade-row">${button('map','ChoosePoint')}${!manual&&!origin?.tokenId?button('map-origin','ChooseOrigin'):''}</div>
+          ${manual?'':`<small>${esc(origin?.tokenId?t('OriginToken'):origin?t('DirectionManual'):t('NoOrigin'))}</small>`}
+          ${targetPoint?'<div>'+esc(t('PointChosen'))+(manual?'':' · '+Number(draft.distance)+' ярд.')+'</div>':''}${picking?'<strong role="status">'+esc(t('PickHint'))+'</strong>':''}</div>`}
+      ${manual?'':`<div class="og-grenade-row"><label>${esc(skillLabel)}<input data-gren-field="base" type="number" step="1" value="${esc(draft.base)}"></label>
         <label>${esc(t('Target'))}<select data-gren-field="target">${option('ground',t('Ground'),draft.target)}${option('individual',t('Individual'),draft.target)}</select></label></div>
-      <output data-gren-effective>${esc(summary())}</output>
+      <output data-gren-effective>${esc(summary())}</output>`}
       ${fuseHTML(p,event)}
-      ${section('conditions','Additional',`<div class="og-grenade-fields"><div class="og-grenade-row">${input('st','ST')}${input('rangeBonus','RangeBonus')}${input('modifier','Modifier','number','step="1"')}</div>
+      ${manual?'':section('conditions','Additional',`<div class="og-grenade-fields"><div class="og-grenade-row">${input('st','ST')}${input('rangeBonus','RangeBonus')}${input('modifier','Modifier','number','step="1"')}</div>
         ${!draft.theatre&&origin?.tokenId?button('map-origin','ChooseOrigin'):''}
         ${draft.theatre||!origin?.tokenId?`<fieldset class="og-grenade-facing"><legend>${esc(t('FacingChoice'))}</legend>${facingNames.map((name,i)=>`<button type="button" data-gren-action="facing" data-gren-value="${i*60}" aria-pressed="${Number(draft.facing)===i*60}" title="${esc(t(name))}"><span style="transform:rotate(${i*60}deg)">↑</span><small>${esc(t(name))}</small></button>`).join('')}</fieldset>`:''}
         ${check('special','Special')}${input('dodgeMargin','Dodge','number','min="0" step="1"')}${p?.unfamiliar?check('familiar','Familiar'):''}${p?.saucer?check('bounce','Bounce'):''}${draft.fuseMode==='impact'?check('hardImpact','Hard'):''}</div>`)}
@@ -212,12 +217,12 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
         if(point.sceneId!==event.map?.sceneId)throw Error('Сначала откройте исходную сцену гранаты.');
         if(action==='explosion-position')await service().correctExplosionPosition(event.id,args);else await service().correctPosition(event.id,args);
         if(!draft.theatre)await m.markGrenade(find(event.id));return;}
-      if(origin&&targetPoint)draft.distance=m.measureGrenadeDistance(origin,targetPoint);
+      if(!manualPlacement()&&origin&&targetPoint)draft.distance=m.measureGrenadeDistance(origin,targetPoint);
       await remember();
     }finally{picking=false;render();}
   }
   async function manualPlace(event,explosion=false){
-    const d=new foundry.applications.api.DialogV2({window:{title:t(explosion?'ExplosionPlace':'ResultPlace')},content:`<label>${esc(t('Place'))}<input name="place" type="text" value="${esc(grenadeActualPlace(event))}"></label>`,buttons:[{action:'save',label:'Сохранить',callback:async(e,b,d)=>{const place=d.element.querySelector('[name="place"]').value;await service()[explosion?'correctExplosionPosition':'correctPosition'](event.id,{place});render();}}]},{modal:false});await d.render({force:true});
+    const d=new foundry.applications.api.DialogV2({classes: ["olegurps-qol"], window:{minimizable: true, title:t(explosion?'ExplosionPlace':'ResultPlace')},content:`<label>${esc(t('Place'))}<input name="place" type="text" value="${esc(grenadeActualPlace(event))}"></label>`,buttons:[{action:'save',label:'Сохранить',callback:async(e,b,d)=>{const place=d.element.querySelector('[name="place"]').value;await service()[explosion?'correctExplosionPosition':'correctPosition'](event.id,{place});render();}}]},{modal:false});await d.render({force:true});
   }
   async function handoff(event){if(!event?.detonation)throw Error('Сначала зафиксируйте срабатывание гранаты.');showCalculator(event);}
   async function run(action,id,value){read();
@@ -245,19 +250,27 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
     if(!actor())throw Error(t('NoActor'));if(action==='prepare')resultId=null;busy=true;render();
     try{
       if(action==='prepare'){
-        const e=await service().prepare({selection:selection(),theatre:draft.theatre,inventory:draft.inventory??null,fuseMode:draft.fuseMode,delay:Number(draft.delay),smart:draft.smart,programming:draft.programming,tamperMode:draft.tamperMode,place:draft.place,
-          map:draft.theatre?null:origin?{...origin,origin:structuredClone(origin)}:targetPoint});
+        let map=null;
+        if(!draft.theatre){
+          if(manualPlacement()){
+            const {grenadeMapContext}=await import('./grenade-map.js');
+            map=grenadeMapContext();
+            if(!map)throw Error(t('NoMapPoint'));
+          }else map=origin?{...origin,origin:structuredClone(origin)}:targetPoint;
+        }
+        const e=await service().prepare({selection:selection(),theatre:draft.theatre,inventory:draft.inventory??null,fuseMode:draft.fuseMode,delay:Number(draft.delay),smart:draft.smart,programming:draft.programming,tamperMode:draft.tamperMode,place:draft.place,placement:draft.placement,map});
         currentId=e.id;recent=[selection(),...recent.filter(s=>JSON.stringify(s)!==JSON.stringify(selection()))].slice(0,5);await remember();
       }
       if(action==='arm')await service().arm(currentId);
       if(action==='cancel'){await service().cancel(currentId);currentId=null;await remember();}
       if(action==='throw'){
-        if(draft.base===''||draft.st==='')throw Error('Укажите достоверные навык и ST для броска.');
-        if(!draft.theatre&&(!origin||!targetPoint||origin.sceneId!==targetPoint.sceneId))throw Error(t('NoMapPoint'));
-        if(!draft.theatre&&origin.sceneId!==current()?.map?.sceneId)throw Error('Место подготовки изменилось. Продолжите на исходной сцене.');
+        const manual=manualPlacement();
+        if(!manual&&(draft.base===''||draft.st===''))throw Error('Укажите достоверные навык и ST для броска.');
+        if(!draft.theatre&&(!targetPoint||!manual&&origin?.sceneId!==targetPoint.sceneId))throw Error(t('NoMapPoint'));
+        if(!draft.theatre&&targetPoint.sceneId!==current()?.map?.sceneId)throw Error('Место подготовки изменилось. Продолжите на исходной сцене.');
         const e=await service().release(currentId,{base:Number(draft.base),st:Number(draft.st),rangeBonus:Number(draft.rangeBonus),distance:Number(draft.distance),target:draft.target,modifier:Number(draft.modifier),skillLabel,
           special:draft.special,dodgeMargin:draft.dodgeMargin===''?null:Number(draft.dodgeMargin),facing:Number(draft.facing),place:draft.place,
-          intended:draft.theatre?null:{x:targetPoint.x,y:targetPoint.y},familiar:draft.familiar,bounce:draft.bounce,hardImpact:draft.hardImpact},
+          intended:draft.theatre?null:{x:targetPoint.x,y:targetPoint.y},sceneId:targetPoint?.sceneId,familiar:draft.familiar,bounce:draft.bounce,hardImpact:draft.hardImpact},
           {roll:async(c,a)=>{
             const messages=Object.create(ChatMessage);messages.create=ChatMessage.create.bind(ChatMessage);messages.getSpeaker=()=>({actor:a.id,alias:a.name});
             if(ChatMessage.applyMode)messages.applyMode=ChatMessage.applyMode.bind(ChatMessage);if(ChatMessage.applyRollMode)messages.applyRollMode=ChatMessage.applyRollMode.bind(ChatMessage);
@@ -289,6 +302,7 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
       catch(error){const e=current();draft.fuseMode=e.fuse.mode;draft.delay=e.fuse.delay??draft.smartDelay;draft.tamperMode=e.fuse.tamperMode??'command';render();throw error;}
     }
     if(key==='actorId'){currentId=null;resultId=null;draft.inventory=null;origin=null;targetPoint=null;clearTarget();skillDefaults();}
+    if(key==='placement'){render();await remember();return;}
     if(key==='target')skillDefaults();
     if(key==='theatre'&&!draft.theatre)await tokenContext();
     if(['bodyId','tl','payloadId','chemicalId','swarmType'].includes(key)){

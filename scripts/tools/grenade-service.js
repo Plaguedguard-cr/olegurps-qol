@@ -5,6 +5,7 @@ import { HAND_GRENADES, resolveHandGrenade } from './grenade-catalog.js';
 import { applyInventoryOperation, validateInventory } from './ammo-inventory.js';
 import {canonicalizeGrenadeChat} from './ut-nomenclature.js';
 import {touchesDocumentPath} from './document-changes.js';
+import {createExplosionDamageCard} from './explosion-native-damage.js';
 
 export const GRENADE_FLAG='handGrenades';
 export const grenadeActualPoint=event=>event.correction?event.correction.landing:event.defense?event.defense.landing:event.landing??null;
@@ -73,7 +74,7 @@ export function grenadeInventory(actor) {
 export class GrenadeService {
   constructor(actor,{catalogs=globalThis.OleGURPSQOL?.catalogs,runtime=globalThis}={}){this.actor=actor;this.catalogs=catalogs;this.runtime=runtime;}
   async change(operation){owner(this.actor);return withActorResourceWrite(this.actor,async()=>{owner(this.actor);const state=readGrenades(this.actor);clockSync(state,this.runtime);due(state);const result=await operation(state);await this.actor.setFlag(scope,GRENADE_FLAG,state);return copy(result??state);});}
-  prepare({selection,theatre=true,inventory=null,fuseMode='time',delay=null,place='',map=null,smart=false,programming='now',tamperMode='command'}={}) {
+  prepare({selection,theatre=true,inventory=null,fuseMode='time',delay=null,place='',map=null,smart=false,programming='now',tamperMode='command',placement='throw'}={}) {
     return this.change(state=>{
       const profile=resolveHandGrenade(selection,this.catalogs);
       const limit=this.actor.getFlag(scope,'campaignTL');
@@ -83,6 +84,7 @@ export class GrenadeService {
       if(inventory&&!grenadeInventory(this.actor).some(i=>i.weaponId===inventory.weaponId&&i.stockKey===inventory.stockKey&&i.profileId===profile.id))throw Error('Инвентарная граната отсутствует или изменилась.');
       const id=generateId(this.runtime,{preferFoundry:true});if(!safeId(id))throw Error('Некорректный идентификатор гранаты.');
       const event={id,actorId:this.actor.id,userId:this.runtime.game.user.id,profile:copy(profile),selection:copy(selection),theatre:!!theatre,
+        ...(placement==='manual'?{placement}:{}),
         inventory:inventory?copy(inventory):null,fuse:{...parameters,smart,ready:profile.ready},
         state:'prepared',dueAt:null,spent:0,place:String(place),map:theatre?null:copy(map),history:[{state:'prepared',at:state.clock.elapsed}],adjudications:[]};
       if(smart){const needed=fuseMode!=='time',completed=needed&&programming==='prior';
@@ -144,14 +146,17 @@ export class GrenadeService {
       const event=state.events.find(e=>e.id===id);if(!event)throw Error('Граната не найдена.');
       if(event.outcome)return copy(event);
       if(event.state!=='armed')throw Error(event.state==='resolving'?'Незавершённая операция: проверьте журнал с ведущим; автоматический повтор запрещён.':'Граната должна быть взведена и ещё не сработать.');
-      const skills=grenadeSkills(this.actor,input.target);
-      const st= input.st===undefined ? skills.st : Number(input.st),rangeBonus=input.rangeBonus===undefined?skills.rangeBonus:Number(input.rangeBonus);
-      const range=grenadeRange({st,rangeBonus,weight:event.profile.weight,saucer:event.profile.saucer,basicLift:input.basicLift??null});
-      const check=grenadeCheck({base:Number(input.base??skills.base),distance:Number(input.distance),target:input.target,modifier:Number(input.modifier??0),unfamiliar:event.profile.unfamiliar&&!input.familiar,bounce:event.profile.saucer&&input.bounce,
+      const manual=event.placement==='manual';
+      if(manual&&!event.theatre&&(!event.map?.sceneId||event.map.sceneId!==input.sceneId||
+        ![input.intended?.x,input.intended?.y].every(Number.isFinite)))throw Error('Выберите точку установки на исходной сцене.');
+      const skills=manual?null:grenadeSkills(this.actor,input.target);
+      const st= input.st===undefined ? skills?.st : Number(input.st),rangeBonus=input.rangeBonus===undefined?skills?.rangeBonus:Number(input.rangeBonus);
+      const range=manual?null:grenadeRange({st,rangeBonus,weight:event.profile.weight,saucer:event.profile.saucer,basicLift:input.basicLift??null});
+      const check=manual?null:grenadeCheck({base:Number(input.base??skills.base),distance:Number(input.distance),target:input.target,modifier:Number(input.modifier??0),unfamiliar:event.profile.unfamiliar&&!input.familiar,bounce:event.profile.saucer&&input.bounce,
         handlingPenalty:event.profile.requiredST?Math.min(0,st-event.profile.requiredST):0});
-      if(Number(input.distance)>range.max)throw Error('Дистанция превышает максимальную дальность метания: '+range.max+' ярд.');
-      if(check.effective<3)throw Error('Эффективный навык ниже 3; бросок невозможен.');
-      if(input.dodgeMargin!=null&&input.target!=='individual')throw Error('Dodge применим только к конкретной цели.');
+      if(!manual&&Number(input.distance)>range.max)throw Error('Дистанция превышает максимальную дальность метания: '+range.max+' ярд.');
+      if(!manual&&check.effective<3)throw Error('Эффективный навык ниже 3; бросок невозможен.');
+      if(!manual&&input.dodgeMargin!=null&&input.target!=='individual')throw Error('Dodge применим только к конкретной цели.');
       // Check the selected physical resource before rolling; a catalog throw never spends.
       let resources=null;
       if(event.inventory){
@@ -166,23 +171,23 @@ export class GrenadeService {
       const armed=copy(event);event.state='resolving';event.check=check;
       await this.actor.setFlag(scope,GRENADE_FLAG,state); // durable intent, no blind reroll after crash
       try {
-        const result=await roll(check,this.actor);
+        const result=manual?null:await roll(check,this.actor);
         if(result?.cancelled){Object.assign(event,armed);await this.actor.setFlag(scope,GRENADE_FLAG,state);return {cancelled:true};}
-        const scatter=grenadeScatter({total:Number(result.total),skill:check.effective,distance:Number(input.distance),direction:result.direction??1,
+        const scatter=manual?null:grenadeScatter({total:Number(result.total),skill:check.effective,distance:Number(input.distance),direction:result.direction??1,
           special:input.special===true,dodgeMargin:input.dodgeMargin==null?null:Number(input.dodgeMargin)});
-        if(event.profile.molotov&&(input.target==='individual'||Number(result.total)>=12)){
+        if(!manual&&event.profile.molotov&&(input.target==='individual'||Number(result.total)>=12)){
           scatter.needsReview=true;scatter.yards=null;scatter.direction=null;
           scatter.reason=Number(result.total)>=12?'Malf12 B411':'Контакт Molotov B411';
         }
-        event.outcome={check,scatter,range,userId:throwerId,messageId:result.messageId??null,skillLabel:String(input.skillLabel??skills.label),target:input.target,distance:Number(input.distance),facing:Number(input.facing??0)};
-        event.landing=grenadeLanding({intended:input.intended??null,facing:Number(input.facing??0),scatter});
-        event.place=String(input.place??event.place??'')|| (scatter.needsReview?'Место определяется ведущим':scatter.yards?`От намеченной точки: ${scatter.yards} ярд., ${grenadeDirectionLabel(scatter.direction)}`:'Намеченная точка');
-        const uncertainRelease=scatter.criticalFailure||event.profile.molotov&&Number(result.total)>=12;
-        event.state=scatter.needsReview?'needs-review':'waiting';event.spent=event.inventory&&!uncertainRelease?1:0;
+        event.outcome=manual?{placement:'manual',userId:throwerId}:{check,scatter,range,userId:throwerId,messageId:result.messageId??null,skillLabel:String(input.skillLabel??skills.label),target:input.target,distance:Number(input.distance),facing:Number(input.facing??0)};
+        event.landing=manual?event.theatre?null:copy(input.intended):grenadeLanding({intended:input.intended??null,facing:Number(input.facing??0),scatter});
+        event.place=String(input.place??event.place??'')|| (scatter?.needsReview?'Место определяется ведущим':scatter?.yards?`От намеченной точки: ${scatter.yards} ярд., ${grenadeDirectionLabel(scatter.direction)}`:'Намеченная точка');
+        const uncertainRelease=!manual&&(scatter.criticalFailure||event.profile.molotov&&Number(result.total)>=12);
+        event.state=scatter?.needsReview?'needs-review':'waiting';event.spent=event.inventory&&!uncertainRelease?1:0;
         event.resourcePending=!!event.inventory&&uncertainRelease;
-        event.history.push({state:'thrown',at:state.clock.elapsed},{state:event.state,at:state.clock.elapsed});
+        event.history.push({state:manual?'placed':'thrown',at:state.clock.elapsed},{state:event.state,at:state.clock.elapsed});
         if(!uncertainRelease&&event.profile.fuse.start==='release'&&timedFuse(event.fuse))event.dueAt=state.clock.elapsed+event.fuse.delay;
-        if(event.fuse.mode==='impact'&&input.hardImpact&&!scatter.needsReview)setDetonation(event,state,'impact');
+        if(!manual&&event.fuse.mode==='impact'&&input.hardImpact&&!scatter.needsReview)setDetonation(event,state,'impact');
         due(state);
         // One Actor update persists both the immutable outcome and the one-unit debit.
         const updates={['flags.'+scope+'.'+GRENADE_FLAG]:state};
@@ -223,7 +228,7 @@ export class GrenadeService {
       const event=state.events.find(e=>e.id===id);if(!event)throw Error('Граната не найдена.');
       if(event.defense){if(event.defense.margin===margin)return event;throw Error('Dodge уже зафиксирован. Дальнейшую коррекцию оформляет ведущий.');}
       const outcome=event.outcome;
-      if(event.state!=='waiting'||event.detonation||!outcome||outcome.check.area!==0||!outcome.scatter.success||outcome.scatter.criticalSuccess||event.profile.molotov||event.correction)throw Error('Для этого события нельзя автоматически применить Dodge.');
+      if(event.state!=='waiting'||event.detonation||outcome?.check?.area!==0||!outcome.scatter.success||outcome.scatter.criticalSuccess||event.profile.molotov||event.correction)throw Error('Для этого события нельзя автоматически применить Dodge.');
       const direction=await directionRoll();
       const scatter=grenadeScatter({total:outcome.scatter.total,skill:outcome.check.effective,distance:outcome.distance,direction,dodgeMargin:margin});
       event.defense={kind:'Dodge',source:'B414',margin,scatter,at:state.clock.elapsed,userId:this.runtime.game.user.id,
@@ -334,19 +339,29 @@ export function installGrenadeHooks(runtime=globalThis) {
       });
     }
     const damage=message.getFlag(scope,'grenadeDamage');if(!damage)return;
-    const native=root.querySelector?.('[data-grenade-native]');if(!native||boundDamageButtons.has(native))return;boundDamageButtons.add(native);
-    native.addEventListener('click',async event=>{
-      event.preventDefault();event.stopPropagation();const button=event.currentTarget;if(button.disabled)return;button.disabled=true;
-      try{
-        const actor=damage.actorId?runtime.game.actors.get(damage.actorId):null;
-        if(actor&&!actor.isOwner)throw Error('Нужны права владельца персонажа.');
-        if(damage.actorId&&!actor)throw Error('Персонаж больше не доступен.');
-        const source=actor??runtime.game.user;
-        const {createGgaDamageWithEasterEgg}=await import('./damage-result-easter-egg.js');
-        await createGgaDamageWithEasterEgg({DamageChat:runtime.GURPS.DamageChat,actor:source,
-          args:[source,damage.formula+(damage.divisor!==1?'('+damage.divisor+')':''),damage.type,{shiftKey:false,ctrlKey:false,data:{}},null,[]]});
-      }catch(error){runtime.ui.notifications.error(error.message);}finally{button.disabled=false;}
-    });
+    for(const button of root.querySelectorAll?.('[data-grenade-native], [data-grenade-fragment]')??[]){
+      if(boundDamageButtons.has(button))continue;
+      boundDamageButtons.add(button);
+      button.addEventListener('click',async event=>{
+        event.preventDefault();event.stopPropagation();if(button.disabled)return;button.disabled=true;
+        try{
+          const actor=damage.actorId?runtime.game.actors.get(damage.actorId):null;
+          if(actor&&!actor.isOwner)throw Error('Нужны права владельца персонажа.');
+          if(damage.actorId&&!actor)throw Error('Персонаж больше не доступен.');
+          const source=actor??runtime.game.user;
+          if(button.hasAttribute('data-grenade-fragment')){
+            const index=Number(button.dataset.grenadeFragment);
+            if(!Object.hasOwn(damage.fragments??[],index))return;
+            await createExplosionDamageCard({source,speaker:message.speaker,target:damage.target,
+              rows:[{...damage,targetName:damage.target?.name,location:damage.fragments[index]}]},runtime);
+            return;
+          }
+          const {createGgaDamageWithEasterEgg}=await import('./damage-result-easter-egg.js');
+          await createGgaDamageWithEasterEgg({DamageChat:runtime.GURPS.DamageChat,actor:source,
+            args:[source,damage.formula+(damage.divisor!==1?'('+damage.divisor+')':''),damage.type,{shiftKey:false,ctrlKey:false,data:{}},null,[]]});
+        }catch(error){runtime.ui.notifications.error(error.message);}finally{button.disabled=false;}
+      });
+    }
   };
   // GGA's legacy render pass may rebuild message content after the HTML hook.
   for(const hook of ['renderChatMessageHTML','renderChatMessage'])runtime.Hooks.on(hook,bindGrenadeDamage);

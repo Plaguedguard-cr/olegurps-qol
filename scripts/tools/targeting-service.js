@@ -4,6 +4,7 @@ import { HEXAPOD_BODYPLAN } from "./hexapod-bodyplan.js";
 import { WINGED_HEXAPOD_BODYPLAN } from "./winged-hexapod-bodyplan.js";
 import { CENTAUR_BODYPLAN } from "./centaur-bodyplan.js";
 import { AVIAN_BODYPLAN } from "./avian-bodyplan.js";
+import { moduleText } from '../localization.js';
 import { createRandomHitLocationDisplay } from "./hit-location-result.js";
 const bodyplanLabel = definition => ({humanoid:"Гуманоид",quadruped:"Четвероногое",
   "winged-quadruped":"Крылатое четвероногое",hexapod:"Шестиногое",
@@ -319,10 +320,14 @@ export class TargetingService {
       penalty: zone.id==='groin'&&technique?.waiveGroin?0:this._resolvePenalty(zone),
       available: zone.id==='eye'&&technique?.allowEye||!zone.precisionOnly || !this.damageProfile.reliable || this.damageProfile.precisionEligible,
       unavailableReason: !(zone.id==='eye'&&technique?.allowEye)&&zone.precisionOnly && this.damageProfile.reliable && !this.damageProfile.precisionEligible
-        ? "Доступно только для impaling, piercing и tight-beam burning атак"
+        ? moduleText('OleGURPS.FirePrecisionLocation')
         : ""
     }));
     this.regions = definition.regions.map(region => ({ ...region }));
+  }
+
+  withAttack(attack) {
+    return new TargetingService({definition: this.definition, table: this.table, tableSource: this.tableSource, attack});
   }
 
   getDefaultSelection() {
@@ -470,7 +475,7 @@ export class TargetingService {
   }
 
   _inspectDamageProfile(attack) {
-    const damage = attack?.data?.damage;
+    const damage = attack?.shotDamageFormula ?? attack?.data?.damage;
     const expressions = (Array.isArray(damage) ? damage : [damage])
       .map(value => typeof value === "string" ? value.trim() : "")
       .filter(Boolean);
@@ -484,7 +489,8 @@ export class TargetingService {
         // GGA parselink takes the OTF expression itself, without chat brackets.
         const action = globalThis.GURPS.parselink(expression.replace(/^\[(.*)\]$/, '$1'))?.action;
         const translated = globalThis.GURPS.DamageTables?.translate?.(action?.damagetype) ?? action?.damagetype;
-        const type = String(translated ?? "").toLowerCase();
+        const affliction = /^(?:aff|affliction)$/i.test(action?.desc?.trim() ?? "");
+        const type = String(translated || (affliction ? "aff" : "")).toLowerCase();
         if (!type) return { reliable: false, precisionEligible: true, types: [] };
         profiles.push({ type, extension: String(action?.extdamagetype ?? "").toLowerCase() });
       } catch (_error) {

@@ -71,7 +71,7 @@ export async function openFrightCheck() {
   };
 
   const data = await DialogV2.wait({
-    window:{title:"Проверка страха"}, position:{width:540},
+    classes: ["olegurps-qol"], window:{minimizable: true, title:"Проверка страха"}, position:{width:540},
     content:`<style>.oq-fr{font-size:.94em}.oq-fr-r{display:grid;grid-template-columns:1fr 150px;gap:10px 14px;align-items:center;padding:9px 2px;border-bottom:1px solid rgba(128,128,128,.28)}.oq-fr-r:first-child{border-top:1px solid rgba(128,128,128,.28)}.oq-fr-r input[type=number]{width:100%;margin:0}.oq-fr-rule{display:grid;grid-template-columns:1fr auto;align-items:center;padding:9px 2px;border-bottom:1px solid rgba(128,128,128,.28)}.oq-fr label,.oq-fr .lbl{font-weight:700}.oq-fr .hint{opacity:.78;font-size:.9em;margin:8px 2px 0}</style>
     <div class="standard-form oq-fr"><div class="oq-fr-r"><label>Значение проверки страха</label><input type="number" name="fearValue" value="${escapeHTML(savedFearValue)}" step="1" autofocus></div><div class="oq-fr-r"><label>Штрафы / бонусы</label><input type="number" name="modifier" value="" placeholder="+0" step="1"></div><label class="oq-fr-rule"><span class="lbl">Правило 15</span><input type="checkbox" name="rule15" ${savedRule15 ? "checked" : ""}></label><p class="hint">«Бросок по таблице» игнорирует первое поле и сразу бросает 3к6 с указанным модификатором.</p></div>`,
     render: (_event, dialog) => {

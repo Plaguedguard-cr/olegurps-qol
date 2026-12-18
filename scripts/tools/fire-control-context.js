@@ -160,10 +160,10 @@ export function createStandaloneAttack(values) {
   };
 }
 
-export function createFireControlContext({ token, fireService, mode = "weapon" }) {
+export function createFireControlContext({ token, fireService, actor = token?.actor ?? fireService?.actor, mode = "weapon" }) {
   const parseBoolean = value => value === true || value === 1 || ["true", "1", "on"].includes(String(value ?? "").toLowerCase());
   function getFireBonuses(attack, values, strength = null) {
-    strength??=mode==='weapon'?resolveRuntimeAttackProfile({actor:token?.actor,attack,context:{supportSelection:values?.supportSelection}})?.weaponStrength:null;
+    strength??=mode==='weapon'?resolveRuntimeAttackProfile({actor:actor,attack,context:{supportSelection:values?.supportSelection}})?.weaponStrength:null;
     attack=withSupportBulk(attack,strength?.support?.effects);
     const hasAcc = fireService.normalizeAccuracy(attack?.acc) !== null;
     const hasBulk = fireService.normalizeBulk(attack?.data?.bulk ?? attack?.bulk) !== null;
@@ -352,19 +352,19 @@ export function createFireControlContext({ token, fireService, mode = "weapon" }
   function calculateEffectiveFireSkillDetails(attack, values, rangeBands, targetingService, targetedAttackContext = null,
     {weaponId = null, ammunition} = {}) {
     const governingSkill = mode === "weapon" ? resolveRangedGoverningSkill({
-      actor: token?.actor, binding: attack?.governingSkillBinding
+      actor: actor, binding: attack?.governingSkillBinding
     }) : null;
-    const strengthProfile=mode==='weapon'?resolveRuntimeAttackProfile({actor:token?.actor,attack,weaponId,ammunition,
+    const strengthProfile=mode==='weapon'?resolveRuntimeAttackProfile({actor:actor,attack,weaponId,ammunition,
       context:{braced:parseBoolean(values?.braced),supportSelection:values?.supportSelection}}):null;
     const strength=strengthProfile?.weaponStrength;
     attack=withSupportBulk(attack,strength?.support?.effects);
-    const combatOption=mode==='weapon'?resolveMaRangedPlan(token?.actor,attack,governingSkill,values,strengthProfile):null;
+    const combatOption=mode==='weapon'?resolveMaRangedPlan(actor,attack,governingSkill,values,strengthProfile):null;
     const burst=combatOption?.kind==='thrownBurst'?combatOption:null;
     if(burst){
       attack=projectThrownBurst(attack,burst);
       values={...values,shots:burst.count,aimSeconds:0,braced:false,laserSight:false};
     }
-    const baseLevel = burst?.level??(mode==='weapon'?(strength?.baseLevel??rangedStrengthBase(token?.actor,attack,governingSkill).level):Number(attack?.level));
+    const baseLevel = burst?.level??(mode==='weapon'?(strength?.baseLevel??rangedStrengthBase(actor,attack,governingSkill).level):Number(attack?.level));
     if (!Number.isFinite(baseLevel) || baseLevel <= 0) return null;
     if ((parseBoolean(values?.moveAndAttack) || parseBoolean(values?.closeCombat) || values?.closeHipShooting) &&
         normalizeBulk(attack?.data?.bulk ?? attack?.bulk) === null) return null;
@@ -397,8 +397,8 @@ export function createFireControlContext({ token, fireService, mode = "weapon" }
     const manualModifier = Number.isFinite(manualValue) ? Math.trunc(manualValue) : 0;
     const { aimBonus, bracingBonus, sightBonus, laserBonus, moveAttackPenalty } = getFireBonuses(attack, values, strength);
     const closeHipShooting = !configuredPreview && values?.closeHipShooting
-      ? resolveCloseHipShooting({ actor: token?.actor, attack, governingSkill, enabled: true }) : null;
-    const closeQuartersBattle = resolveCloseQuartersBattle({ actor: token?.actor, attack,
+      ? resolveCloseHipShooting({ actor: actor, attack, governingSkill, enabled: true }) : null;
+    const closeQuartersBattle = resolveCloseQuartersBattle({ actor: actor, attack,
       governingSkill, governingSpecialty: governingSkill?.specialty ?? values?.governingSpecialty,
       moveAndAttack: parseBoolean(values?.moveAndAttack),
       movePenalty: moveAttackPenalty, physicalDistance: configuredPreview ? null
@@ -423,11 +423,10 @@ export function createFireControlContext({ token, fireService, mode = "weapon" }
       basePenalty: hitLocation?.penalty
     });
     const rapidStrike = values?.rangedRapidStrike
-      ? resolveRangedRapidStrike({ actor: token?.actor, attack, governingSkill,
+      ? resolveRangedRapidStrike({ actor: actor, attack, governingSkill,
         governingSpecialty: governingSkill?.specialty ?? values?.governingSpecialty }) : null;
     const bucketModifier = configuredPreview ? 0 : getPreviewBucketTotal();
     const effectEntries=configuredPreview?[]:getApplicableEffectModifiers(attack,blindUnknown);
-    const actor=token?.actor;
     const condition=mode==='weapon'?combatIntoxication(actor):null;
     const shownPenalty=drunkenPreviewCredit(condition,effectEntries.filter(entry=>entry.actorSelf));
     const nativePenalty=configuredPreview?0:drunkenTaggedCredit(actor,attack,condition,'ranged');
@@ -440,11 +439,11 @@ export function createFireControlContext({ token, fireService, mode = "weapon" }
     const trainedOffHand=offHand&&!ambidexterity&&hasSpecializedCombatPerk(actor,'Off-Hand Weapon Training',governingSkill?.name);
     const offHandPenalty=offHand&&!ambidexterity&&!trainedOffHand?-4:0;
     const offHandPerk=trainedOffHand?{name:'Off-Hand Weapon Training',modifier:4,source:'B14; MA50'}:null;
-    const modifierEvidence=mode==='weapon'?[...nativeRangedModifierEvidence(token?.actor,attack),
+    const modifierEvidence=mode==='weapon'?[...nativeRangedModifierEvidence(actor,attack),
       ...externalRangedModifierEvidence(effectEntries,'GGA tagged modifier'),
       ...externalRangedModifierEvidence(configuredPreview?[]:(fireService._previewModifierSnapshot??fireService.getModifierSnapshot?.()??[]).filter(e=>!e.tagged),'Modifier Bucket')]:[];
     const bondIncluded=modifierEvidence.filter(e=>e.kind==='weaponBond').reduce((n,e)=>n+e.value,0);
-    const bondSelected=mode==='weapon'&&isWeaponBondActive(token?.actor,attack?.weaponBond);
+    const bondSelected=mode==='weapon'&&isWeaponBondActive(actor,attack?.weaponBond);
     const targetLabel = targetedAttack?.entry?.name ?? targetedAttack?.attackVariant ?? "";
     const targetedAttackLabel = /^Targeted Attack\b/iu.test(targetLabel)
       ? targetLabel : (targetLabel ? `Targeted Attack: ${targetLabel}` : "Targeted Attack");
@@ -459,9 +458,9 @@ export function createFireControlContext({ token, fireService, mode = "weapon" }
       : "\u0414\u0432\u0438\u0436\u0435\u043d\u0438\u0435 \u0438 \u0430\u0442\u0430\u043a\u0430";
     const closeCombatBulkBase = closeHipShooting || values?.closeCombat === true
       ? normalizeBulk(attack?.data?.bulk ?? attack?.bulk) : 0;
-    const nextTurnTracer = configuredPreview ? 0 : tracerBonus(token?.actor?.id, token?.id);
+    const nextTurnTracer = configuredPreview ? 0 : tracerBonus(actor?.id, token?.id);
     const calculation = resolveCombatCalculation({
-      combatType: "ranged", actor: token?.actor, attack, baseAttackLevel: baseLevel,
+      combatType: "ranged", actor: actor, attack, baseAttackLevel: baseLevel,
       governingSkill:burst?{name:burst.skill,level:burst.level,resolved:true}:governingSkill, attackSlot: values?.contextLabel ?? null,
       context: { weaponBond: bondSelected||bondIncluded!==0,weaponBondAdjustment:Number(bondSelected)-bondIncluded,
         rapidStrike, targetedAttack, hitLocationBase: locationPenalty,

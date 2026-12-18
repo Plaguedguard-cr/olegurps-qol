@@ -13,7 +13,7 @@ export function utContactConditions(e,c){
 }
 export async function askUTContactConditions(e,runtime,actor){
  const DialogV2=runtime.foundry.applications.api.DialogV2;
- return DialogV2.wait({window:{title:'Условия сопротивления – '+e.name},position:{width:440},modal:false,rejectClose:false,
+ return DialogV2.wait({classes: ["olegurps-qol"], window:{minimizable: true, title:'Условия сопротивления – '+e.name},position:{width:440},modal:false,rejectClose:false,
   content:`<p>${String(e.source).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</p><label><input name="applicable" type="checkbox"> Подтверждены контакт, попадание и применимость воздействия</label>`+
    (e.kind==='lethal'?'<label>Фактическая травма HP<input name="injury" type="number" min="0" step="1" value="0"></label>':['extinguisher','inhibitor'].includes(e.kind)?'':'<label>Применимый DR<input name="dr" type="number" min="0" step="1" value="0"></label>')+
    (e.kind==='emd'?'<label><input name="metal" type="checkbox"> Металлическая броня</label><label><input name="recovery" type="checkbox"> Восстановление без DR (контакт снят)</label>':'')+
