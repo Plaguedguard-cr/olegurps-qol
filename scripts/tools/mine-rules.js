@@ -3,6 +3,7 @@ import {parseFragmentDamage,explosionTargetDamage,fragmentTargetProfile,fragment
 import {calculateGrenadeEffect,grenadeEffectInput} from './grenade-effects.js';
 import {grenadeHasCheck,grenadeProtection} from './grenade-effect-chat.js';
 import {mt} from './mine-localization.js';
+import {blastActor} from './explosion-targets.js';
 
 const number=(value,min=-Infinity)=>{if(value===''||value==null||!Number.isFinite(Number(value))||Number(value)<min)throw Error(mt('Invalid'));return Number(value);};
 const integer=(value,min=-Infinity)=>{const n=number(value,min);if(!Number.isSafeInteger(n))throw Error(mt('Invalid'));return n;};
@@ -10,7 +11,7 @@ export const mineSector=(bearing,facing,sector)=>Math.abs((((bearing-facing+540)
 export function mineDistance(profile,target,heightFeet=profile.burstHeightFeet){
   return Math.hypot(number(target.distance,0),(number(target.elevationFeet)-number(heightFeet,0))/3);
 }
-export function normalizeMineTargets(profile,targets,{heightFeet=profile.burstHeightFeet,atmosphere='normal',runtime=globalThis}={}){
+export function normalizeMineTargets(profile,targets,{heightFeet=profile.burstHeightFeet,atmosphere='normal',runtime=globalThis,group=false}={}){
   number(heightFeet,0);
   if(!Array.isArray(targets)||!['normal','very-thin','trace','vacuum','water'].includes(atmosphere))throw Error(mt('Invalid'));
   const ids=new Set();let contacts=0;
@@ -26,9 +27,10 @@ export function normalizeMineTargets(profile,targets,{heightFeet=profile.burstHe
     target.slantDistance=mineDistance(profile,target,heightFeet);
     if(profile.requiresContact&&t.contact===true){contacts++;if(target.slantDistance!==0)throw Error(mt('Invalid'));}
     if(profile.payloadEffect){
-      const e=profile.payloadEffect,input={...t.effect,distance:target.slantDistance,atmosphere,targetActorId:t.actorId||undefined};
+      const e=profile.payloadEffect,input={...t.effect,distance:target.slantDistance,atmosphere,targetActorId:t.actorId||undefined,
+        ...(t.geometry?{blastTarget:{sceneId:t.geometry.sceneId,tokenId:t.geometry.tokenId}}:{})};
       if(grenadeHasCheck(profile)){
-        const actor=runtime.game.actors.get(t.actorId);if(!actor)throw Error(mt('Invalid'));
+        const actor=blastActor(target,runtime);if(!actor)throw Error(mt('Invalid'));
         // Existing protection and resistance service remains the source of trait effects.
         const protection=grenadeProtection(profile,actor,input);Object.assign(input,protection.choices);
         input.distance=target.slantDistance;
@@ -39,7 +41,7 @@ export function normalizeMineTargets(profile,targets,{heightFeet=profile.burstHe
       if(e.chemical?.id==='disassembler')target.effect.sealedDR=number(input.sealedDR??0,0);
     }
     return target;
-  }).map((t,_i,all)=>{if(profile.requiresContact&&contacts!==1)throw Error(mt('Invalid'));return t;});
+  }).map(t=>{if(profile.requiresContact&&(contacts>1||(!group&&contacts!==1)))throw Error(mt('Invalid'));return t;});
 }
 export function mineDirectedAttack(profile,target,remaining,total){
   const p=profile.directed,d=target.slantDistance;
@@ -73,7 +75,7 @@ export async function calculateMine(profile,targets,options={},runtime=globalThi
     if(matches(target.partialCoveredLocations)){const r=await roll('1d6');return {coverDR:r.total>=4?target.projectileCoverDR:0,coverRoll:r.total};}
     return {coverDR:0};
   };
-  let remaining=profile.directed?.pellets??0;
+  let remaining=options.remaining??profile.directed?.pellets??0;
   const ordered=profile.directed?[...rows].sort((a,b)=>a.slantDistance-b.slantDistance):rows;
   const add=(target,key,c,value,extra={})=>result.components.push({id:target.id+':'+key,targetId:target.id,targetName:target.name,targetActorId:target.actorId??null,key,
     formula:c.formula,type:c.type,divisor:c.divisor??1,modifiers:c.modifiers??'',value:Math.max(0,Math.floor(value)),nativeSafe:true,...extra});
@@ -114,11 +116,11 @@ export async function calculateMine(profile,targets,options={},runtime=globalThi
       const checkInputs=checks.length?immediateChecks.map(c=>({...target.effect,checkId:c.id})):[target.effect];row.effects=[];
       for(const checkInput of checkInputs){
       let effectProfile=structuredClone(profile),input={...checkInput,distance:d};
-      const actor=target.actorId?runtime.game.actors.get(target.actorId):null;
+      const actor=target.actorId?blastActor(target,runtime):null;
       const protectedPlan=grenadeHasCheck(profile)?grenadeProtection(profile,actor,input).plan:null;
       if(protectedPlan){
         // calculateGrenadeEffect derives the profile modifier itself; add only trait bonus.
-        const rawPlan=(await import('./grenade-effects.js')).grenadeResistancePlan(profile,input,runtime.game.actors.get(target.actorId));
+        const rawPlan=(await import('./grenade-effects.js')).grenadeResistancePlan(profile,input,actor);
         input.modifier=Number(input.modifier??0)+(protectedPlan.modifier-rawPlan.modifier);
         if(!protectedPlan.applies){effectProfile.payloadEffect={...effectProfile.payloadEffect,family:'components',kind:'components'};}
       }

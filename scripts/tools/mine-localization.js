@@ -6,6 +6,8 @@ export const mineLabels = {
   Devices:['Установленные мины','Placed mines'], Detonate:['Взорвать','Detonate'], Targets:['Цели','Targets'], Add:['Добавить цель','Add target'], Scan:['Получить цели сцены','Read scene targets'],
   Name:['Цель','Target'], Distance:['Расстояние по горизонтали, ярды','Horizontal distance, yards'], Elevation:['Высота цели относительно земли мины, футы','Target height above mine ground, feet'],
   Posture:['Поза','Posture'], Standing:['Стоя','Standing'], Prone:['Лёжа','Prone'], Crouching:['Пригнувшись','Crouching'], Sector:['В секторе','In sector'],
+  FollowUp:['Осколки при пробитии основной атакой','Follow-up fragments after penetration'],
+  Rule15:['Правило 15 для Fright Check','Rule of 15 for Fright Check'],
   Cover:['Условия укрытия от точки подрыва проверены','Cover from the burst point has been checked'], BlastDR:['Cover DR волны','Blast cover DR'],
   CoverHits:['Закрытые зоны попадания (английские имена через запятую)','Covered hit locations (English names, comma separated)'], CoverDR:['Cover DR элементов','Projectile cover DR'],
   Drop:['OZM-3: немедленно упал','OZM-3: dropped immediately'], Dodge:['Успешная защита: число избежавших элементов','Successful defense: projectiles avoided'],

@@ -31,6 +31,11 @@ export function exoticDamageContract(payload,runtime=globalThis){
  return {...structuredClone(rule),component:provenance.component,provenance:structuredClone(provenance)};
 }
 const getter=(object,key,get)=>Object.defineProperty(object,key,{configurable:true,get});
+export function notifyExoticDisintegration(app,runtime=globalThis){
+ const hp=app.actor.system?.HP;
+ if(['disintegrator','reality'].includes(applications.get(app)?.contract.family)&&hp&&hp.value<=-10*hp.max)
+  runtime.ui?.notifications?.info?.('Цель достигла порога дезинтеграции (-10×HP). UT130.');
+}
 export function configureExoticDamageApplication(app,contract,runtime=globalThis){
  const calc=app?._calculator;
  if(!calc||!Array.isArray(calc._calculators)||!calc._calculators.length||typeof app.resolveInjury!=='function'||typeof app.submitDirectApply!=='function')throw Error('Нативный Apply Damage несовместим с энергетическим профилем.');
@@ -65,7 +70,7 @@ export function configureExoticDamageApplication(app,contract,runtime=globalThis
   if(!owner(app.actor,runtime))throw Error('Нет прав применять урон к этому персонажу.');
   // Both native Apply paths use the computed injury, including legitimate blunt trauma.
   const result=originalResolve.call(this,keepOpen,calc.pointsToApply,publicly,results);
-  if(dis)Promise.resolve(result).then(()=>{const hp=app.actor.system?.HP;if(hp&&hp.value<=-10*hp.max)runtime.ui?.notifications?.info?.('Цель достигла порога дезинтеграции (-10×HP). UT130.');});
+  if(dis)Promise.resolve(result).then(()=>notifyExoticDisintegration(app,runtime));
   return result;
  };
  app.submitDirectApply=function(keepOpen,publicly){return this.resolveInjury(keepOpen,calc.pointsToApply,publicly);};

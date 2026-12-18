@@ -760,8 +760,7 @@ export class MeleeAssistantApp extends FirePreparationApp {
       <small>${escapeHTML(recipe)}</small></div>`;
   }
 
-  _getMeleeCalculationOptions() {
-    const location = this._getLocationResult();
+  _getMeleeCalculationOptions(location = this._getLocationResult()) {
     const precisionPenalty = this._getMeleeVisibilityRules()?.precisionPenalty &&
       location.selection?.zoneId !== "silhouette"
       ? this._getMeleeVisibilityRules().precisionPenalty : 0;
@@ -1214,11 +1213,13 @@ export class MeleeAssistantApp extends FirePreparationApp {
 
   _getEffectiveDamageOptions() {
     this._refreshStandaloneAttack();
-    const metadata=resolveMeleeCombatCalculation(this._getMeleeCalculationOptions())?.metadata;
+    const location = this._getLocationResult();
+    const metadata=resolveMeleeCombatCalculation(this._getMeleeCalculationOptions(location))?.metadata;
     return {
       actor: this.actor,
       attack: this.attack,
       techniquePlan:metadata?.meleeTechniques??null,
+      ggaDamageLocation: location.selection?.ggaDamageLocation,
       maOptions:metadata?.maOptions??null,
       dicePlusAdds: this.fireState.dicePlusAdds,
       allOutStrong: this.fireState.allOutAttack && this.fireState.allOutAttackMode === "strong",

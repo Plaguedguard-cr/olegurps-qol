@@ -4,11 +4,16 @@ import { HEXAPOD_BODYPLAN } from "./hexapod-bodyplan.js";
 import { WINGED_HEXAPOD_BODYPLAN } from "./winged-hexapod-bodyplan.js";
 import { CENTAUR_BODYPLAN } from "./centaur-bodyplan.js";
 import { AVIAN_BODYPLAN } from "./avian-bodyplan.js";
+import { VERMIFORM_BODYPLAN, WINGED_SERPENT_BODYPLAN, ARACHNOID_BODYPLAN } from "./serpent-arachnoid-bodyplans.js";
 import { moduleText } from '../localization.js';
 import { createRandomHitLocationDisplay } from "./hit-location-result.js";
+function targetingLabel({ labelKey, label }) {
+  return labelKey ? moduleText(labelKey, {}, label) : label;
+}
+
 const bodyplanLabel = definition => ({humanoid:"Гуманоид",quadruped:"Четвероногое",
   "winged-quadruped":"Крылатое четвероногое",hexapod:"Шестиногое",
-  "winged-hexapod":"Крылатое шестиногое",centaur:"Кентавр",avian:"Птица"})[definition.id] ?? definition.label;
+  "winged-hexapod":"Крылатое шестиногое",centaur:"Кентавр",avian:"Птица"})[definition.id] ?? targetingLabel(definition);
 
 export const BODYPLAN_DEFINITIONS = Object.freeze({
   humanoid: {
@@ -270,7 +275,10 @@ export const BODYPLAN_DEFINITIONS = Object.freeze({
   hexapod: HEXAPOD_BODYPLAN,
   "winged-hexapod": WINGED_HEXAPOD_BODYPLAN,
   centaur: CENTAUR_BODYPLAN,
-  avian: AVIAN_BODYPLAN
+  avian: AVIAN_BODYPLAN,
+  vermiform: VERMIFORM_BODYPLAN,
+  "winged-serpent": WINGED_SERPENT_BODYPLAN,
+  arachnoid: ARACHNOID_BODYPLAN
 });
 
 export class TargetingService {
@@ -317,6 +325,7 @@ export class TargetingService {
       precisionEligible:/^(?:pi[+-]*|imp)$/i.test(technique.damageType),types:[technique.damageType]};
     this.zones = definition.zones.map(zone => ({
       ...zone,
+      label: targetingLabel(zone),
       penalty: zone.id==='groin'&&technique?.waiveGroin?0:this._resolvePenalty(zone),
       available: zone.id==='eye'&&technique?.allowEye||!zone.precisionOnly || !this.damageProfile.reliable || this.damageProfile.precisionEligible,
       unavailableReason: !(zone.id==='eye'&&technique?.allowEye)&&zone.precisionOnly && this.damageProfile.reliable && !this.damageProfile.precisionEligible
@@ -357,6 +366,7 @@ export class TargetingService {
       side: region?.side ?? null,
       label: region?.selectWholeZone ? zone.label : region?.label ?? zone.label,
       modifierLabel: region?.modifierLabel ?? zone.modifierLabel,
+      ...(zone.ggaDamageLocation ? { ggaDamageLocation: zone.ggaDamageLocation } : {}),
       penalty: zone.penalty,
       random: !!zone.random
     };

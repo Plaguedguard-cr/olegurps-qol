@@ -3,10 +3,17 @@ import { moduleMessage, moduleText } from "../localization.js";
 import { explosiveText } from "./explosive-ammunition-localization.js";
 import {mountGrenadeEffectCalculator} from './grenade-effect-ui.js';
 import {TargetingService} from './targeting-service.js';
+import {grenadeBlastOrigin} from './grenade-service.js';
+import {GrenadeEffectService, grenadeResistancePlan} from './grenade-effects.js';
+import {grenadeHasCheck, grenadeProtection} from './grenade-effect-chat.js';
+import {blastActor, blastText, blastTargetControls, mergeBlastTargets, openBlastTargets, snapshotBlastTarget, targetsFromControl} from './explosion-targets.js';
+import {captureBlastFields, explosionEffectFields} from './explosion-effect-fields.js';
+import {generateId} from '../random-id.js';
 
 const PREFERENCE_SCOPE = 'olegurps-qol';
 const PREFERENCE_KEY = 'explosionFragmentation';
 const preferenceWrites = new WeakMap();
+const grenadeGroupSessions = new WeakMap();
 let activeExplosionDialog = null;
 const DEFAULT_PREFERENCES = Object.freeze({ explosionDamage: '6d', fragmentDamage: '2d',
   distance: '1', sm: '0', posture: 'standing', followUp: false, autoLocations: false });
@@ -238,9 +245,65 @@ export async function openExplosionFragmentation({token=null}={}) {
   }
 
   let grenadeEvent = null;
-  async function createChat(content, grenadeDamage = null) {
+  const currentGrenadeEvent = () => grenadeEvent;
+  if(!grenadeGroupSessions.has(user))grenadeGroupSessions.set(user,new Map());
+  const grenadeGroups = grenadeGroupSessions.get(user);
+  const grenadeKey = event => event.actorId + '.' + event.id;
+  function groupState(event) {
+    const key = grenadeKey(event);
+    if (!grenadeGroups.has(key)) grenadeGroups.set(key, {rows: [], window: null});
+    return grenadeGroups.get(key);
+  }
+
+  async function resolveGrenadeGroup(event, rows, form) {
+    for (const row of rows) {
+      delete row.error;
+      try {
+        await resolveGrenadeTarget(event,row,form);
+        row.processed = true;
+      } catch (error) {
+        row.error = error.message || blastText('Failed');
+      }
+    }
+  }
+
+  async function resolveGrenadeTarget(event, row, form) {
+    const profile = event.detonation.profile;
+    const progress = row.progress ??= {};
+    const target = {actorId: row.actorId, name: row.name,
+      ...(row.geometry ? {sceneId: row.geometry.sceneId, tokenId: row.geometry.tokenId} : {})};
+    const values = progress.values ?? {...form, distance: row.distance, sm: row.sm,
+      posture: FRAGMENT_POSTURES[row.posture], followUp: row.followUp === true};
+    if (profile.payloadEffect && !progress.effect) {
+      const actor = blastActor(row);
+      const input = {...row.effect, distance: row.distance, atmosphere: row.effect?.atmosphere ?? 'normal',
+        blastTarget: target};
+      if (grenadeHasCheck(profile)) {
+        const protection = grenadeProtection(profile, actor, input);
+        const base = grenadeResistancePlan(profile, protection.choices, actor);
+        Object.assign(input, protection.choices, {modifier: Number(protection.choices.modifier) + protection.plan.modifier - base.modifier});
+        if (profile.payloadEffect.chemical && !protection.plan.applies) input.immune = true;
+      }
+      if (grenadeHasCheck(profile) || profile.payloadEffect.knockback) input.targetActorId = row.actorId;
+      const service = new GrenadeEffectService(game.actors.get(event.actorId));
+      progress.receiptId ??= generateId(globalThis,{preferFoundry:true});
+      await service.apply(event.id, input, {receiptId: progress.receiptId});
+      progress.effect = true;
+      progress.values = values;
+    }
+    if (!profile.payloadEffect && profile.blast && !profile.specialBlast && !progress.blast) {
+      if (!await resolveExplosion(values, event, target)) throw Error(blastText('Failed'));
+      progress.blast = true;
+      progress.values = values;
+    }
+    if (profile.fragments && !progress.fragments) {
+      if (!await resolveFragments(values, event, target)) throw Error(blastText('Failed'));
+      progress.fragments = true;
+    }
+  }
+  async function createChat(content, grenadeDamage = null, event = grenadeEvent) {
     return ChatMessage.create({
-      speaker: grenadeEvent ? {actor:grenadeEvent.actorId,alias:game.actors?.get(grenadeEvent.actorId)?.name??grenadeDisplayName(grenadeEvent.profile)} : ChatMessage.getSpeaker(),
+      speaker: event ? {actor:event.actorId,alias:game.actors?.get(event.actorId)?.name??grenadeDisplayName(event.profile)} : ChatMessage.getSpeaker(),
       content,
       ...(grenadeDamage ? {flags:{'olegurps-qol':{grenadeDamage}}} : {})
     });
@@ -280,7 +343,7 @@ export async function openExplosionFragmentation({token=null}={}) {
     return true;
   }
 
-  async function resolveExplosion(values) {
+  async function resolveExplosion(values, grenadeEvent = currentGrenadeEvent(), target = null) {
     if(grenadeEvent?.detonation?.profile?.specialBlast) {
       ui.notifications.warn('Особый взрыв: используйте сохранённые параметры и процедуру эффекта; общий делитель B414 к нему автоматически не применяется.');return;
     }
@@ -316,6 +379,7 @@ export async function openExplosionFragmentation({token=null}={}) {
     const content = `
       <div class="gurps-explosion-card" style="font-size:0.92em;line-height:1.35;">
         <h3 style="margin:0 0 6px;">Взрыв</h3>
+        ${target ? `<p><strong>${escapeHTML(target.name)}</strong></p>` : ''}
         <div><strong>Взрывной урон:</strong> ${escapeHTML(damage.pretty)} ${escapeHTML(values.blastType)} ex</div>
         <div><strong>Дистанция до центра:</strong> ${escapeHTML(values.distance)} ярд.</div>
         <div><strong>Радиус взрыва:</strong> ${escapeHTML(blastRadius)} ярд.</div>
@@ -333,11 +397,11 @@ export async function openExplosionFragmentation({token=null}={}) {
       </div>
     `;
 
-    await createChat(content, {actorId:grenadeEvent?.actorId??null,eventId:grenadeEvent?.id??null,
-      formula:String(finalDamage),type:values.blastType,divisor:values.distance===0?grenadeEvent?.detonation?.profile?.blast?.divisor??1:1});
+    return createChat(content, {actorId:grenadeEvent?.actorId??null,eventId:grenadeEvent?.id??null,
+      formula:String(finalDamage),type:values.blastType,divisor:values.distance===0?grenadeEvent?.detonation?.profile?.blast?.divisor??1:1, ...(target ? {target,location:'Torso'} : {})}, grenadeEvent);
   }
 
-  async function resolveFragments(values) {
+  async function resolveFragments(values, grenadeEvent = currentGrenadeEvent(), explicitTarget = null) {
     if(!Number.isFinite(values.fragmentDivisor)||values.fragmentDivisor<=0){ui.notifications.error('Укажите положительный бронеделитель осколков.');return;}
     const damage = parseFragmentDamage(values.fragmentDamage);
     if (!damage) {
@@ -369,11 +433,11 @@ export async function openExplosionFragmentation({token=null}={}) {
     }
     if (values.followUp && values.distance > dangerRadius) hits = fragmentHitCount({ inRange: false, followUp: true });
 
-    const [targetToken] = game.user.targets.size === 1 ? game.user.targets : [];
+    const [targetToken] = !explicitTarget && game.user.targets.size === 1 ? game.user.targets : [];
     const selectedActor = values.fragmentTargetId ? game.actors.get(values.fragmentTargetId) : targetToken?.actor;
     const matchingToken = selectedActor?.id === targetToken?.actor?.id ? targetToken : null;
-    const target = selectedActor ? {actorId: selectedActor.id, name: selectedActor.name,
-      ...(matchingToken ? {tokenId: matchingToken.id, sceneId: matchingToken.document.parent.id} : {})} : null;
+    const target = explicitTarget ?? (selectedActor ? {actorId: selectedActor.id, name: selectedActor.name,
+      ...(matchingToken ? {tokenId: matchingToken.id, sceneId: matchingToken.document.parent.id} : {})} : null);
     const locations = values.autoLocations && hits > 0
       ? await (await TargetingService.create()).resolveRandomHitLocations(hits) : [];
     const locationRows = Array.from({length: hits}, (_, index) => {
@@ -416,9 +480,9 @@ export async function openExplosionFragmentation({token=null}={}) {
       </div>
     `;
 
-    await createChat(content,{actorId:grenadeEvent?.actorId??null,eventId:grenadeEvent?.id??null,
+    return createChat(content,{actorId:grenadeEvent?.actorId??null,eventId:grenadeEvent?.id??null,
       formula:damage.pretty.replace('\u00d7','x'),type:values.fragmentType,divisor:values.fragmentDivisor,target,
-      fragments:Array.from({length:hits},(_,index)=>locations[index]?.ggaKey??null)});
+      fragments:Array.from({length:hits},(_,index)=>locations[index]?.ggaKey??null)},grenadeEvent);
   }
 
   const content = `
@@ -493,6 +557,7 @@ export async function openExplosionFragmentation({token=null}={}) {
     <section data-mine-panel class="og-grenade-panel og-mine-panel" hidden></section>
     <section data-exfrag-calculator hidden>
     <details data-grenade-transfer hidden><summary>Параметры гранаты и применение</summary><div data-grenade-profile></div><button type="button" data-exfrag-manual>Ручной расчёт</button></details>
+    <div data-grenade-group hidden></div>
     <section data-grenade-effects hidden></section>
     <div class="gurps-exfrag-form">
       <div class="gurps-exfrag-row">
@@ -601,9 +666,58 @@ export async function openExplosionFragmentation({token=null}={}) {
     dialog.close=async function(...args){payloadCalculator.destroy();return closeCalculator(...args);};
   }
   if(game.actors&&root.querySelector('[data-grenade-panel]')) {
+    const toolbar=root.querySelector('[data-grenade-group]');
+    const groupLabel=key=>escapeHTML(blastText(key));
+    function renderGrenadeGroup(){
+      toolbar.hidden=!grenadeEvent;
+      if(!grenadeEvent){toolbar.innerHTML='';return;}
+      const {rows,window}=groupState(grenadeEvent);
+      toolbar.innerHTML=blastTargetControls(grenadeBlastOrigin(grenadeEvent))+
+        `<button type="button" data-grenade-group-open>${groupLabel('Group')}${rows.length?` (${rows.length})`:''}</button>`+
+        (!window?.rendered&&rows.length?`<ul class="og-blast-staged">${rows.map((row,index)=>`<li>${escapeHTML(row.name)}
+          <button type="button" data-grenade-group-remove="${index}" aria-label="${groupLabel('Remove')}">×</button></li>`).join('')}</ul>`:'');
+      for(const field of toolbar.querySelectorAll('[data-blast-add],[data-blast-actor]'))field.disabled=!!window?.rendered;
+    }
+    const showGrenadeGroup=async()=>{
+      const event=grenadeEvent;
+      if(!event)return;
+      const state=groupState(event);
+      if(state.window?.rendered){state.window.bringToFront();return;}
+      if(state.opening)return;
+      state.opening=true;
+      try{
+        const profile=event.detonation.profile,origin=grenadeBlastOrigin(event),form=readForm(root);
+        const {effectHTML,targetCheck}=explosionEffectFields(globalThis, game.i18n?.lang, true);
+        state.window=await openBlastTargets({name:grenadeDisplayName(profile),rows:state.rows,origin,
+          initialize:row=>snapshotBlastTarget(row,origin),
+          calculate:rows=>resolveGrenadeGroup(event,rows,form),
+          details:row=>(profile.payloadEffect?effectHTML(profile,row):'')+
+            (profile.fragments?targetCheck('followUp','FollowUp',row.followUp):''),
+          capture:captureBlastFields,onChange:renderGrenadeGroup});
+        state.window.addEventListener('close',renderGrenadeGroup,{once:true});
+        renderGrenadeGroup();
+      }finally{state.opening=false;}
+    };
+    toolbar.addEventListener('click',async event=>{
+      const button=event.target.closest('button');
+      if(!button||!grenadeEvent)return;
+      event.preventDefault();
+      try{
+        const {rows}=groupState(grenadeEvent);
+        if(button.dataset.blastAdd)mergeBlastTargets(rows,targetsFromControl(button,toolbar,grenadeBlastOrigin(grenadeEvent),event.shiftKey));
+        else if(button.hasAttribute('data-grenade-group-remove'))rows.splice(Number(button.dataset.grenadeGroupRemove),1);
+        else if(button.hasAttribute('data-grenade-group-open'))await showGrenadeGroup();
+        renderGrenadeGroup();
+      }catch(error){ui.notifications.error(error.message);}
+    });
+    const closeGroupParent=dialog.close.bind(dialog);
+    dialog.close=async (...args)=>{
+      for(const state of grenadeGroups.values())if(state.window?.rendered)await state.window.close();
+      return closeGroupParent(...args);
+    };
     const {mountMineAssistant}=await import('./mine-assistant.js');await mountMineAssistant(root,{dialog});
     const {mountGrenadeAssistant,grenadeProfileHTML}=await import('./grenade-assistant.js');
-    await mountGrenadeAssistant(root,{dialog,token,showCalculator:(event,activate=true)=>{
+    await mountGrenadeAssistant(root,{dialog,token,showCalculator:(event,activate=true,group=false)=>{
       grenadeEvent=structuredClone(event);const p=grenadeDisplayProfile(event.detonation.profile);
       payloadCalculator?.transfer(event);
       const set=(name,value)=>{const e=root.querySelector(`[name="${name}"]`);if(e)e.value=value;};
@@ -619,11 +733,13 @@ export async function openExplosionFragmentation({token=null}={}) {
       for(const name of ['explosionDamage','distance']){const row=root.querySelector(`[name="${name}"]`)?.closest('.gurps-exfrag-row');if(row)row.hidden=!!p.payloadEffect;}
       root.querySelector('[data-exfrag-action="explosion"]').hidden=!!p.payloadEffect;
       for(const name of ['explosionDamage','fragmentDamage','blastType','fragmentType','fragmentDivisor']){const field=root.querySelector(`[name="${name}"]`);if(field){field[p.payloadEffect?'setAttribute':'removeAttribute']('readonly','');if(field.tagName==='SELECT')field.disabled=!!p.payloadEffect;}}
+      renderGrenadeGroup();
       if(activate)switchTab('calculator');
+      if(group)return showGrenadeGroup();
     }});
     root.addEventListener('click',e=>{const b=e.target.closest('[data-exfrag-tab]');if(b){e.preventDefault();switchTab(b.dataset.exfragTab);}});
     root.querySelector('[data-exfrag-manual]').addEventListener('click',e=>{
-      e.preventDefault();grenadeEvent=null;payloadCalculator?.transfer(null);root.querySelector('[data-grenade-transfer]').hidden=true;
+      e.preventDefault();grenadeEvent=null;renderGrenadeGroup();payloadCalculator?.transfer(null);root.querySelector('[data-grenade-transfer]').hidden=true;
       for(const field of root.querySelectorAll('[readonly]'))field.removeAttribute('readonly');
       const form=root.querySelector('.gurps-exfrag-form');if(form)form.hidden=false;
       for(const name of ['explosionDamage','distance']){const row=root.querySelector(`[name="${name}"]`)?.closest('.gurps-exfrag-row');if(row)row.hidden=false;}
@@ -634,7 +750,7 @@ export async function openExplosionFragmentation({token=null}={}) {
     switchTab('grenades');
   }
 
-  const remember = (event) => event?.target?.closest?.('[data-grenade-panel], [data-grenade-effects], [data-mine-panel]') ? Promise.resolve() : saveExplosionPreferences(readExplosionFormPreferences(root), user)
+  const remember = (event) => event?.target?.closest?.('[data-grenade-panel], [data-grenade-effects], [data-mine-panel], [data-grenade-group]') ? Promise.resolve() : saveExplosionPreferences(readExplosionFormPreferences(root), user)
     .catch(error => console.warn('OleGURPS QOL | Explosion preferences:', error));
   root.addEventListener('input', remember);
   root.addEventListener('change', remember);

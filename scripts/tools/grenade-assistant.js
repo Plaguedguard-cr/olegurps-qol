@@ -1,3 +1,4 @@
+import {blastText} from './explosion-targets.js';
 import { HAND_GRENADES, UT_GRENADE_BODIES, grenadeTLLabel, resolveHandGrenade, utGrenadePayloads } from './grenade-catalog.js';
 import { GrenadeService, readGrenades, grenadeInventory, GRENADE_FLAG,grenadeActualPoint,grenadeActualPlace,grenadeReadyStep } from './grenade-service.js';
 import { grenadeSkills, grenadeCheck, grenadeRange } from './grenade-rules.js';
@@ -153,7 +154,7 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
   function eventActions(e){const map=!draft.theatre&&!e.theatre;
     const point=e.calculationLocation?.landing??e.detonation?.landing??grenadeActualPoint(e);
     return `<div class="og-grenade-actions">${map?(point?actionButton('mark','ShowMap',e):'')+actionButton(e.detonation?'explosion-position':'position',e.detonation?'ExplosionPlace':'MoveMarker',e)+actionButton('remove-mark','RemoveMarker',e):!e.detonation?actionButton('position','ResultPlace',e):''}
-      ${e.detonation?actionButton('calculate-event','Calculate',e)+(!map?actionButton('explosion-position','ExplosionPlace',e):''):''}
+      ${e.detonation?actionButton('calculate-event','Calculate',e)+`<button type="button" data-gren-action="group-event" data-gren-id="${esc(e.id)}">${esc(blastText('Group'))}</button>`+(!map?actionButton('explosion-position','ExplosionPlace',e):''):''}
       ${['manual','command','impact','anti-tamper'].includes(e.fuse.mode)&&['armed','waiting'].includes(e.state)?actionButton('trigger','Trigger',e):''}
       ${e.state==='waiting'&&e.outcome?.check?.area===0&&e.outcome.scatter.success&&!e.outcome.scatter.criticalSuccess&&!e.profile.molotov&&!e.defense?actionButton('dodge','ApplyDodge',e):''}</div>`;
   }
@@ -247,6 +248,7 @@ export async function mountGrenadeAssistant(root,{dialog,showCalculator,token=nu
       }finally{busy=false;render();}return;
     }
     if(action==='calculate-event'||action==='calculate')return handoff(event);
+    if(action==='group-event'&&event?.detonation)return showCalculator(event,true,true);
     if(!actor())throw Error(t('NoActor'));if(action==='prepare')resultId=null;busy=true;render();
     try{
       if(action==='prepare'){

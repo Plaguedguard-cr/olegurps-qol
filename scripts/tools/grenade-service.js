@@ -6,10 +6,15 @@ import { applyInventoryOperation, validateInventory } from './ammo-inventory.js'
 import {canonicalizeGrenadeChat} from './ut-nomenclature.js';
 import {touchesDocumentPath} from './document-changes.js';
 import {createExplosionDamageCard} from './explosion-native-damage.js';
+import {installExplosionPings,pingExplosion} from './explosion-ping.js';
 
 export const GRENADE_FLAG='handGrenades';
 export const grenadeActualPoint=event=>event.correction?event.correction.landing:event.defense?event.defense.landing:event.landing??null;
 export const grenadeActualPlace=event=>event.correction?.place??event.defense?.place??event.place??'';
+export function grenadeBlastOrigin(event){
+  const point=event.calculationLocation ? event.calculationLocation.landing : event.detonation?.landing;
+  return !event.theatre&&event.map&&point ? {...event.map,...point} : null;
+}
 const scope='olegurps-qol',copy=value=>structuredClone(value);
 const safeId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(id);
 const owner=actor=>{if(!actor?.isOwner)throw Error('Нужны права владельца персонажа.');};
@@ -269,8 +274,21 @@ export class GrenadeService {
 let installed=false;
 export function installGrenadeHooks(runtime=globalThis) {
   if(installed)return;installed=true;
+  installExplosionPings(runtime);
   import('./grenade-effect-chat.js').then(m=>m.installGrenadeEffectChat(runtime));
   const clockActors=new Set(),markerActors=new Set();
+  const mappedDetonations=new WeakMap();
+  const trackDetonations=(actor,announce=false)=>{
+    const previous=mappedDetonations.get(actor)??new Set();
+    const current=new Set();
+    for(const event of actor.getFlag(scope,GRENADE_FLAG)?.events??[]){
+      const point=grenadeBlastOrigin(event);
+      if(!point)continue;
+      current.add(event.id);
+      if(announce&&!previous.has(event.id))pingExplosion(point,point,runtime);
+    }
+    mappedDetonations.set(actor,current);
+  };
   const armed=event=>['armed','waiting'].includes(event.state);
   const mappedEffect=event=>!event.theatre&&event.detonation?.profile?.payloadEffect?.radius>0;
   const pendingMarker=actor=>Object.values(actor.getFlag(scope,'grenadeMarkerRequests')??{}).some(r=>r.state==='pending');
@@ -300,16 +318,16 @@ export function installGrenadeHooks(runtime=globalThis) {
       new GrenadeService(actor,{runtime}).reconcileClock().catch(e=>console.error('OleGURPS | Grenade reconciliation',e));
     }
   };
-  const trackActor=actor=>{trackClock(actor);trackMarkers(actor);};
+  const trackActor=actor=>{trackClock(actor);trackMarkers(actor);trackDetonations(actor);};
   const reconcileMarkers=()=>{for(const actor of markerActors)markerRequests(actor);};
   runtime.Hooks.on('createActor',actor=>{trackActor(actor);if(markerActors.has(actor))markerRequests(actor);reconcile();});
   runtime.Hooks.on('deleteActor',actor=>{clockActors.delete(actor);markerActors.delete(actor);});
-  runtime.Hooks.on('updateActor',(actor,changes,options)=>{
+  runtime.Hooks.on('updateActor',(actor,changes,options,userId)=>{
     if(actor.isToken)return;
     const grenades=touchesDocumentPath(changes,['flags',scope,GRENADE_FLAG,'events'],options);
     const requests=touchesDocumentPath(changes,['flags',scope,'grenadeMarkerRequests'],options);
     const visibility=touchesDocumentPath(changes,['flags',scope,'grenadeAreaVisibility'],options);
-    if(grenades)trackClock(actor);
+    if(grenades){trackClock(actor);trackDetonations(actor,userId===runtime.game.user.id);}
     if(grenades||requests||visibility){
       trackMarkers(actor);
       if(markerActors.has(actor)&&(grenades||visibility||pendingMarker(actor)))markerRequests(actor);
@@ -349,11 +367,11 @@ export function installGrenadeHooks(runtime=globalThis) {
           if(actor&&!actor.isOwner)throw Error('Нужны права владельца персонажа.');
           if(damage.actorId&&!actor)throw Error('Персонаж больше не доступен.');
           const source=actor??runtime.game.user;
-          if(button.hasAttribute('data-grenade-fragment')){
+          if(button.hasAttribute('data-grenade-fragment')||damage.target?.actorId){
             const index=Number(button.dataset.grenadeFragment);
-            if(!Object.hasOwn(damage.fragments??[],index))return;
+            if(button.hasAttribute('data-grenade-fragment')&&!Object.hasOwn(damage.fragments??[],index))return;
             await createExplosionDamageCard({source,speaker:message.speaker,target:damage.target,
-              rows:[{...damage,targetName:damage.target?.name,location:damage.fragments[index]}]},runtime);
+              rows:[{...damage,targetName:damage.target?.name,location:damage.fragments?.[index]??damage.location}]},runtime);
             return;
           }
           const {createGgaDamageWithEasterEgg}=await import('./damage-result-easter-egg.js');

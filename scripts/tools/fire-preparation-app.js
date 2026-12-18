@@ -2620,6 +2620,10 @@ export class FirePreparationApp extends ApplicationV2 {
 
   _renderSvgGeometry(geometry) {
     const shapeClass = ["gam-hit-region-shape", geometry.baseFill ? "has-base-fill" : ""].filter(Boolean).join(" ");
+    if (geometry.type === "pixel-contour") {
+      return `<path class="${shapeClass}" fill-rule="evenodd" clip-rule="evenodd"
+        transform="scale(${1000 / geometry.width} ${1000 / geometry.height})" d="${geometry.path}"></path>`;
+    }
     if (geometry.type === "ellipse") {
       return `<ellipse class="${shapeClass}" cx="${svgCoordinate(geometry.cx)}" cy="${svgCoordinate(geometry.cy)}" rx="${svgCoordinate(geometry.rx)}" ry="${svgCoordinate(geometry.ry)}"></ellipse>`;
     }
@@ -2716,9 +2720,10 @@ export class FirePreparationApp extends ApplicationV2 {
       const definition = this.targetingService.regions.find(entry => entry.id === region.dataset.hitRegionId);
       if (!definition) continue;
       const shapes = definition.geometry.map(geometry => this._renderSvgGeometry(geometry)).join("");
+      const clipPath = region.getAttribute("clip-path");
       const markers = this._getHitLocationMarkers(region.dataset.hitZoneId, region.dataset.hitRegionId);
       region.insertAdjacentHTML("afterend", markers.map(marker =>
-        `<g class="gam-hit-region-marker ${escapeHTML(marker.className)}" aria-hidden="true">${shapes}</g>`
+        `<g class="gam-hit-region-marker ${escapeHTML(marker.className)}"${clipPath ? ` clip-path="${escapeHTML(clipPath)}"` : ""} aria-hidden="true">${shapes}</g>`
       ).join(""));
     }
   }
@@ -2763,12 +2768,15 @@ export class FirePreparationApp extends ApplicationV2 {
       const selected = selection.zoneId === region.zoneId && (!selection.regionId || selection.regionId === region.id);
       const disabled = !zone?.available || (visibilityRules(this._visibilityForTargeting())?.random && region.zoneId !== "silhouette");
       const shapes = region.geometry.map(geometry => this._renderSvgGeometry(geometry)).join("");
+      const clipId = region.clipHighlight ? escapeHTML(`${this.id}-hit-${region.id}`) : null;
+      const clip = clipId ? ` clip-path="url(#${clipId})"` : "";
       const markers = this._getHitLocationMarkers(region.zoneId, region.id, fireState);
       const markerShapes = markers.map(marker =>
-        `<g class="gam-hit-region-marker ${escapeHTML(marker.className)}" aria-hidden="true">${shapes}</g>`
+        `<g class="gam-hit-region-marker ${escapeHTML(marker.className)}"${clip} aria-hidden="true">${shapes}</g>`
       ).join("");
       return `
-        <g
+        ${clipId ? `<clipPath id="${clipId}">${shapes}</clipPath>` : ""}
+        <g${clip}
           class="gam-hit-region ${region.baseOutline ? "has-base-outline" : ""} ${region.baseFill ? "has-base-fill" : ""} ${selected ? "is-selected" : ""}"
           data-hit-zone-id="${region.zoneId}"
           data-hit-region-id="${region.id}"

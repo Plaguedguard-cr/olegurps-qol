@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {HT_MINES,LIMPET_BODIES,minePayloads,resolveMine} from '../scripts/tools/mine-catalog.js';
 import {mineSector,mineDistance,mineDirectedAttack,normalizeMineTargets,calculateMine} from '../scripts/tools/mine-rules.js';
-import {performMineOperation,readMines,canManageMine} from '../scripts/tools/mine-service.js';
+import {performMineOperation,readMines,canManageMine,latestMineTargets} from '../scripts/tools/mine-service.js';
 import {mineLabels} from '../scripts/tools/mine-localization.js';
 import {utGrenadeChoices} from '../scripts/tools/grenade-ut.js';
 import {syncMineMarker,removeMineMarker} from '../scripts/tools/mine-map.js';
@@ -65,6 +65,69 @@ test('finite stream exhausted by large stationary nearest target',()=>{const p=p
 test('B409 close bundle uses no RoF bonus and consumes half the original load',()=>{const a=mineDirectedAttack(profile('claymore'),target({slantDistance:2}),700,8);assert.equal(a.skill,9);assert.equal(a.rapidFire,0);assert.equal(a.multiplier,350);assert.equal(a.hits,1);assert.equal(a.remaining,350);});
 test('duplicate target identities, missing sector, invalid conditions rejected before rolling',()=>{assert.throws(()=>normalizeMineTargets(profile('claymore'),[target(),target()]));assert.throws(()=>normalizeMineTargets(profile('claymore'),[target({inSector:undefined})]));assert.throws(()=>normalizeMineTargets(profile('tmi35'),[target()],{atmosphere:'unknown'}));});
 test('scene-less service persists placement and completes one idempotent detonation',async()=>{const f=runtime();const req={operation:'place',eventId:'mine',input:{selection:{id:'tmi35'},theatre:true}};await performMineOperation(req,f.owner,f.rt);const before=structuredClone(f.actor.system);await performMineOperation({operation:'detonate',eventId:'mine',input:{targets:[target()],atmosphere:'normal'}},f.owner,f.rt);const n=f.messages.length;assert.ok(n>=1);assert.equal(readMines(f.rt).events[0].state,'done');await performMineOperation({operation:'detonate',eventId:'mine'},f.gm,f.rt);assert.equal(f.messages.length,n);assert.deepEqual(f.actor.system,before);});
+
+test('grouped bounding mine resolves two targets and can replace just one calculation without another detonation',async()=>{
+ const f=runtime();
+ const operate=(operation,input)=>performMineOperation({operation,eventId:'mine',input},f.gm,f.rt);
+ await operate('place',{selection:{id:'ozm3'},theatre:true});
+ const targets=[target({id:'a',distance:1}),target({id:'b',distance:0,dropImmediately:true})];
+ const first=await operate('group',{batchId:'first',targets});
+ const original=latestMineTargets(first),messageCount=f.messages.length;
+ assert.equal(first.state,'done');
+ assert.equal(original.get('b').distance,5/3);
+ assert.ok(original.get('a').blast);
+ assert.ok(original.get('a').fragments.hits>0);
+ assert.equal(original.get('b').fragments.hits,0);
+ await operate('group',{batchId:'first',targets});
+ assert.equal(f.messages.length,messageCount);
+ await assert.rejects(operate('group',{batchId:'stale',targets:[targets[0]]}));
+ const second=await operate('group',{batchId:'second',targets:[{...targets[0],distance:2,postureModifier:-2,previousAttempt:original.get('a').attempt}]});
+ const updated=latestMineTargets(second);
+ assert.equal(second.detonatedAt,first.detonatedAt);
+ assert.equal(readMines(f.rt).events.length,1);
+ assert.equal(updated.get('a').target.postureModifier,-2);
+ assert.deepEqual(updated.get('b'),original.get('b'));
+ assert.ok(f.messages.length>messageCount);
+});
+
+test('individual then grouped Claymore calculations share the same pellets and respect sector',async()=>{
+ const f=runtime();
+ const operate=(operation,input)=>performMineOperation({operation,eventId:'mine',input},f.gm,f.rt);
+ await operate('place',{selection:{id:'claymore'},theatre:true,facing:0});
+ const one=await operate('group',{batchId:'one',targets:[target({id:'near',distance:10})]});
+ const first=latestMineTargets(one).get('near');
+ assert.ok(first.directed.intercepted>0);
+ const two=await operate('group',{batchId:'two',targets:[target({id:'outside',distance:12,inSector:false}),target({id:'inside',distance:15})]});
+ const current=latestMineTargets(two),inside=current.get('inside'),outside=current.get('outside');
+ assert.equal(outside.directed.hits,0);
+ assert.ok(outside.blast);
+ assert.equal(inside.directed.remaining,700-first.directed.intercepted-inside.directed.intercepted);
+ assert.equal(two.detonatedAt,one.detonatedAt);
+});
+
+test('a group retry reuses persisted rolls and receipts after an interrupted chat publication',async()=>{
+ const f=runtime([240]);
+ const operate=(operation,input)=>performMineOperation({operation,eventId:'mine',input},f.gm,f.rt);
+ await operate('place',{selection:{id:'tmi35'},theatre:true});
+ let publications=0;
+ const publish=f.rt.mineNativeDamage;
+ f.rt.mineNativeDamage=async(event,component)=>{
+   publications++;
+   await publish(event,component);
+   throw Error('Disconnected after publishing');
+ };
+ await assert.rejects(operate('group',{batchId:'resume',targets:[target({distance:1})]}));
+ const interrupted=readMines(f.rt).events[0];
+ assert.ok(interrupted.detonatedAt);
+ assert.equal(interrupted.groups[0].state,'resolving');
+ await assert.rejects(operate('remove',{}));
+ await assert.rejects(operate('group',{batchId:'other',targets:[target({distance:1})]}));
+ const resumed=await operate('group',{batchId:'resume'});
+ assert.equal(publications,1);
+ assert.equal(resumed.state,'done');
+ assert.equal(resumed.detonatedAt,interrupted.detonatedAt);
+ assert.deepEqual(resumed.groups[0].result,interrupted.groups[0].result);
+});
 test('unauthorized user cannot place with чужой Actor or detonate someone else’s mine',async()=>{const f=runtime(),stranger={id:'stranger',isGM:false};await assert.rejects(()=>performMineOperation({operation:'place',eventId:'m',input:{selection:{id:'tmi35'},theatre:true,actorId:'actor'}},stranger,f.rt));await performMineOperation({operation:'place',eventId:'m',input:{selection:{id:'tmi35'},theatre:true}},f.owner,f.rt);assert.equal(canManageMine(readMines(f.rt).events[0],stranger,f.rt),false);await assert.rejects(()=>performMineOperation({operation:'detonate',eventId:'m'},stranger,f.rt));});
 test('native failure retains mine; persisted receipt recovers without new Damage',async()=>{const f=runtime([240]);await performMineOperation({operation:'place',eventId:'m',input:{selection:{id:'tmi35'},theatre:true}},f.owner,f.rt);let count=0;f.rt.mineNativeDamage=async(e,c)=>{count++;await f.rt.ChatMessage.create({flags:{'olegurps-qol':{mineReceipt:{eventId:e.id,key:c.id}}}});throw Error('connection lost after create');};await assert.rejects(()=>performMineOperation({operation:'detonate',eventId:'m',input:{targets:[target({distance:1})],atmosphere:'normal'}},f.owner,f.rt));assert.equal(readMines(f.rt).events[0].state,'resolving');await performMineOperation({operation:'resume',eventId:'m'},f.owner,f.rt);assert.equal(count,1);assert.equal(readMines(f.rt).events[0].state,'done');});
 test('ambiguous native failure blocks automatic retry until explicit GM recovery',async()=>{const f=runtime([240]);await performMineOperation({operation:'place',eventId:'m',input:{selection:{id:'tmi35'},theatre:true}},f.owner,f.rt);f.rt.mineNativeDamage=async()=>{throw Error('failed');};await assert.rejects(()=>performMineOperation({operation:'detonate',eventId:'m',input:{targets:[target({distance:1})],atmosphere:'normal'}},f.owner,f.rt));await assert.rejects(()=>performMineOperation({operation:'resume',eventId:'m'},f.owner,f.rt));await assert.rejects(()=>performMineOperation({operation:'recover',eventId:'m',input:{key:'t:blast',decision:'retry',note:'checked'}},f.owner,f.rt));const e=await performMineOperation({operation:'recover',eventId:'m',input:{key:'t:blast',decision:'retry',note:'checked no application'}},f.gm,f.rt);assert.equal(e.receipts[0].state,'pending');});

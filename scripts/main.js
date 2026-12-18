@@ -1,4 +1,8 @@
 import {installExoticBeamDamage} from './tools/exotic-beam-damage.js';
+import { registerLimbHpSetting } from './tools/limb-hp.js';
+import { registerLimbHpSheetHooks } from './tools/limb-hp-sheet.js';
+import { registerLimbHpApplyDamage } from './tools/limb-hp-apply.js';
+import { registerLimbEffectHooks } from './tools/limb-hp-effects.js';
 import {installModuleWindowGeometry} from './tools/window-geometry.js';
 import {installMeleeTechniqueProcedureHooks} from './tools/melee-technique-procedures.js';
 import {installMeleeStrikeProcedureHooks} from './tools/melee-strike-procedures.js';
@@ -97,6 +101,10 @@ const api = {
 Object.defineProperty(api, "developer", { enumerable: true, get: () => globalThis.game?.user?.isGM ? developerApi : undefined });
 
 Hooks.once("init", () => {
+  registerLimbHpSetting();
+  registerLimbHpSheetHooks();
+  registerLimbHpApplyDamage();
+  registerLimbEffectHooks();
   installModuleWindowGeometry();
   registerLauncherSettings(() => launcherButton.refresh());
   registerAmmunitionApprovals();

@@ -772,11 +772,13 @@ export function formatMeleeDamageAction(action) {
 }
 
 export async function prepareEffectiveMeleeDamage({ actor, attack, dicePlusAdds = false,
-  allOutStrong = false, committedStrong = false, defensiveAttack = false,techniquePlan=null,sequence=null,techniqueTargets=null,strikePrerequisite=null,maOptions=null } = {}) {
+  allOutStrong = false, committedStrong = false, defensiveAttack = false,techniquePlan=null,sequence=null,techniqueTargets=null,strikePrerequisite=null,maOptions=null,
+  ggaDamageLocation = null } = {}) {
   const action = await buildMeleeDamageAction({ actor, attack, dicePlusAdds, allOutStrong,
     committedStrong, defensiveAttack,techniquePlan,maOptions });
   if(!action)return null;
   if(sequence?.kind==='whirlwind'&&sequence.location?.key)action.hitlocation=sequence.location.key;
+  else if (ggaDamageLocation && !action.hitlocation) action.hitlocation = ggaDamageLocation;
   const components=[];for(let node=action;node;node=node.next)components.push(formatMeleeDamageAction(node));
   return {action,formula:components.join(', '),
     evidence:{version:1,sourceDamage:String(attack?.damage??''),damageModel:attack?.damageModel??inferMeleeDamageModel(attack?.damage),

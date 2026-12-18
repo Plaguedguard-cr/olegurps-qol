@@ -6,6 +6,7 @@ import {readGrenades,GRENADE_FLAG} from './grenade-service.js';
 import {resistanceAttribute,visionResistanceModifier,resistanceOutcome} from './resistance-roll.js';
 import {getCriticalState} from './prepared-gga-roll.js';
 import {grenText as t,escapeGrenade as esc} from './grenade-localization.js';
+import {createExplosionDamageCard} from './explosion-native-damage.js';
 
 const scope='olegurps-qol',copy=value=>structuredClone(value);
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
@@ -60,7 +61,9 @@ export function grenadeAfflictionOutcome(profile,native,input={}){
 export function grenadeEffectInput(profile,input,runtime=globalThis){
   const e=profile.payloadEffect;if(!e||e.version!==1)throw Error(t('InvalidEffectInput'));
   const distance=Number(input.distance);if(input.distance===''||!finite(distance)||distance<0)throw Error(t('InvalidEffectInput'));
-  const target=input.targetActorId?runtime.game.actors.get(input.targetActorId):null;
+  const token=input.blastTarget?.tokenId ? runtime.game.scenes?.get(input.blastTarget.sceneId)?.tokens.get(input.blastTarget.tokenId) : null;
+  const target=input.targetActorId?(input.blastTarget?.tokenId?
+    (token?.actor?.id===input.targetActorId?token.actor:null):runtime.game.actors.get(input.targetActorId)):null;
   if(input.targetActorId&&!target?.isOwner)throw Error(t('EffectNoTarget'));
   if(e.knockback&&!target?.isOwner)throw Error(t('EffectNoTarget'));
   const plan=grenadeResistancePlan(profile,{...input,distance},target);
@@ -133,6 +136,8 @@ export async function applyGrenadeNativeDamage(record,index,runtime=globalThis){
   const actor=runtime.game.actors.get(record?.sourceActorId),component=record?.state==='done'?record.result?.components?.[index]:null;
   if(!actor?.isOwner)throw Error(t('NoActor'));
   if(!component?.nativeSafe||!Number.isSafeInteger(component.value)||component.value<=0||!['cr','burn','cut','cor','tox','fat'].includes(component.type))throw Error(t('InvalidEffectInput'));
+  if(record.input?.blastTarget)return createExplosionDamageCard({source:actor,speaker:{actor:actor.id,alias:actor.name},
+    target:record.input.blastTarget,rows:[{...component,targetName:record.input.blastTarget.name,location:'Torso'}]},runtime);
   const {createGgaDamageWithEasterEgg}=await import('./damage-result-easter-egg.js');
   return createGgaDamageWithEasterEgg({DamageChat:runtime.GURPS.DamageChat,actor,args:[actor,String(component.value)+(component.divisor!==1?'('+component.divisor+')':''),component.type,{shiftKey:false,ctrlKey:false,data:{}},null,[],component.nativeModifier||null]});
 }
@@ -150,7 +155,9 @@ export class GrenadeEffectService{
       grenadeEffectInput(profile,input,this.runtime);
       const record={id:receiptId,userId:this.runtime.game.user.id,state:'resolving',input:copy(input),profile:copy(profile),sourceEventId:event.id,sourceActorId:this.actor.id};
       (event.effectResults??=[]).push(record);await this.actor.setFlag(scope,GRENADE_FLAG,state);
-      const {result,rolls}=await calculateGrenadeEffect(profile,input,this.runtime);record.result=result;
+      const {result,rolls}=await calculateGrenadeEffect(profile,input,this.runtime);
+      if(input.blastTarget&&!result.target)result.target={id:input.blastTarget.actorId,name:input.blastTarget.name};
+      record.result=result;
       const message=await this.runtime.ChatMessage.create({speaker:{actor:this.actor.id,alias:this.actor.name},content:grenadeEffectResultHTML(record),rolls,
         flags:{[scope]:{grenadeEffectResult:{...copy(record),state:'done'}}}});
       if(!this.actor.isOwner)throw Error(t('NoActor'));

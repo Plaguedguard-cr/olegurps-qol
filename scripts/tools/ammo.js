@@ -839,6 +839,7 @@ export async function openAmmoManager({actor: requestedActor = null} = {}) {
       hitRegionId: hitLocation.regionId,
       hitLocationLabel: locationIgnored?(attack?.ammunitionFluid?'\u041e\u0431\u043b\u0430\u0441\u0442\u044c':['microwave-cone','sonic-neural-cone'].includes(attack?.platformRules?.kind)?'Конус':'Зрение'):hitLocation.label,
       hitLocationModifierLabel: targetedAttack ? `${hitLocation.modifierLabel} (TA)` : hitLocation.modifierLabel,
+      ...(!locationIgnored && hitLocation.ggaDamageLocation ? { ggaDamageLocation: hitLocation.ggaDamageLocation } : {}),
       hitLocationPenalty: locationIgnored?0:targetedAttack?.effectivePenalty ?? hitLocation.penalty,
       randomHitLocation: !locationIgnored&&hitLocation.random
     };
@@ -962,6 +963,7 @@ export async function openAmmoManager({actor: requestedActor = null} = {}) {
               fluidDoses:shotOptions.fluidDoses??1,fluidBounces:shotOptions.fluidBounces??0,
               supportSelection:shotOptions.supportSelection??null,braced:shotOptions.braced,
               tokenId: token?.id ?? null, hitLocation: shotOptions.hitLocationLabel, physicalShots: shotOptions.physicalShots, effectiveSkill: shotOptions.effectiveSkill,
+              ...(shotOptions.ggaDamageLocation ? { ggaDamageLocation: shotOptions.ggaDamageLocation } : {}),
               manualGuidanceConfirmed: rawShotOptions.manualGuidanceConfirmed === true,
               duckArc:rawShotOptions.duckArc??null,
               areaPoint:rawShotOptions.areaPoint??null,areaSquaredScatter:rawShotOptions.areaSquaredScatter===true,physicalDistance:shotOptions.physicalDistance,

@@ -302,6 +302,10 @@ export function installDamageShotLink(runtime = globalThis) {
           att: structuredClone(context.shot.damageAttack), sourceId: context.shot.actorId };
         else runtime.ui?.notifications?.warn?.(ammoEffectText("Unresolved", {
           reason: ammoEffectText("native-parser-contract-changed", {}, runtime) }, runtime));
+        if (dispatched !== action && context.component === (damage.rules?.primaryDamageRole ?? "kinetic") &&
+            context.shot.context?.ggaDamageLocation && !dispatched.hitlocation) {
+          dispatched.hitlocation = context.shot.context.ggaDamageLocation;
+        }
         if(frozen&&dispatched!==action){
           for(let node=dispatched;node;node=node.next){
             if(node.type!=='damage')return false;

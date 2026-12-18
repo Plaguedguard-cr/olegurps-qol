@@ -4,6 +4,8 @@ import {calculateMine,normalizeMineTargets} from './mine-rules.js';
 import {mt,mineEscape as esc} from './mine-localization.js';
 import {touchesDocumentPath} from './document-changes.js';
 import {createExplosionDamageCard} from './explosion-native-damage.js';
+import {pingExplosion} from './explosion-ping.js';
+import {blastActor} from './explosion-targets.js';
 
 export const MINE_SCOPE='olegurps-qol',MINE_SETTING='placedMines';
 const copy=v=>structuredClone(v),installed=new WeakSet(),queues=new WeakMap();
@@ -81,7 +83,7 @@ export async function performMineOperation(request,user,runtime=globalThis){
   }
   if(!event||!canManageMine(event,user,runtime))throw Error(mt('Denied'));
   if(request.operation==='remove'){
-    if(event.state!=='placed'&&event.state!=='removed')throw Error(mt('RemoveUnavailable'));
+    if(event.groups?.length||(event.state!=='placed'&&event.state!=='removed'))throw Error(mt('RemoveUnavailable'));
     if(event.state==='placed'){
       event.state='removed';
       event.removedAt=Date.now();
@@ -99,22 +101,42 @@ export async function performMineOperation(request,user,runtime=globalThis){
     if(event.state==='calculating'&&input.key==='calculation'&&input.decision==='retry'){
       event.state='placed';event.calculationRecovery={userId:user.id,note:String(input.note),at:Date.now()};await save(state,runtime);return copy(event);
     }
-    const r=event.receipts.find(r=>r.key===input.key);if(r?.state!=='resolving')throw Error(mt('Invalid'));
+    const record=input.batchId?event.groups?.find(group=>group.id===event.id+'-group-'+input.batchId):event;
+    const r=record?.receipts.find(r=>r.key===input.key);if(r?.state!=='resolving')throw Error(mt('Invalid'));
     r.state=input.decision==='done'?'done':'pending';r.review={userId:user.id,note:String(input.note),at:Date.now()};await save(state,runtime);return copy(event);
   }
+  if(request.operation==='group')return resolveMineGroup(state,event,input,user,runtime);
+  if(event.groups?.some(group=>group.state!=='done'))throw Error(mt('Recovery'));
   if(!['detonate','resume'].includes(request.operation))throw Error(mt('Invalid'));
   if(event.state==='done')return copy(event);
   if(event.state==='calculating')throw Error(mt('Recovery'));
   if(event.state==='placed'){
     if(request.operation!=='detonate')throw Error(mt('Invalid'));
     const targets=normalizeMineTargets(event.profile,input.targets,{heightFeet:event.heightFeet,atmosphere:input.atmosphere,runtime});
-    if(!user.isGM&&targets.some(t=>event.profile.payloadEffect&&t.actorId&&!runtime.game.actors.get(t.actorId)?.testUserPermission(user,'OWNER')))throw Error(mt('Denied'));
+    if(!user.isGM&&targets.some(t=>event.profile.payloadEffect&&t.actorId&&!blastActor(t,runtime)?.testUserPermission(user,'OWNER')))throw Error(mt('Denied'));
     event.state='calculating';event.initiatorId=user.id;event.initiatorName=user.name;event.input=copy(input);await save(state,runtime);
     try{event.result=await calculateMine(event.profile,input.targets,{heightFeet:event.heightFeet,atmosphere:input.atmosphere},runtime);await renderAttacks(event,runtime);
-      event.receipts=event.result.components.filter(c=>c.nativeSafe&&c.value>0).map(c=>({key:c.id,state:'pending'}));event.receipts.push({key:'summary',state:'pending'});event.state='resolving';await save(state,runtime);
+      prepareMineReceipts(event);event.detonatedAt=Date.now();await save(state,runtime);
+      if(!event.theatre)pingExplosion(event.map,event.map,runtime);
     }catch(error){event.state='placed';event.lastError=String(error.message);await save(state,runtime);throw error;}
   }
   if(event.state!=='resolving')throw Error(mt('Recovery'));
+  await publishMineReceipts(state,event,runtime);
+  // Cleanup is retried independently; a failed delete never reruns calculation or Damage.
+  await finishMineMarker(event,runtime);
+  event.state='done';event.completedAt=Date.now();await save(state,runtime);return copy(event);
+}
+
+function prepareMineReceipts(event){
+  event.receipts=event.result.components.filter(c=>c.nativeSafe&&c.value>0).map(c=>({key:c.id,state:'pending'}));
+  event.receipts.push({key:'summary',state:'pending'});event.state='resolving';
+}
+
+async function finishMineMarker(event,runtime){
+  if(!event.theatre){const {removeMineMarker}=await import('./mine-map.js');await removeMineMarker(event,runtime);}
+}
+
+async function publishMineReceipts(state,event,runtime){
   for(const r of event.receipts){
     const old=receipt(runtime,event.id,r.key);
     if(old){r.state='done';r.messageId=old.id;await save(state,runtime);continue;}
@@ -129,9 +151,55 @@ export async function performMineOperation(request,user,runtime=globalThis){
     }
     r.state='done';await save(state,runtime);
   }
-  // Cleanup is retried independently; a failed delete never reruns calculation or Damage.
-  if(!event.theatre){const {removeMineMarker}=await import('./mine-map.js');await removeMineMarker(event,runtime);}
-  event.state='done';event.completedAt=Date.now();await save(state,runtime);return copy(event);
+}
+
+export function latestMineTargets(event){
+  const rows=new Map();
+  for(const record of [event,...(event.groups??[])]){
+    if(record.state!=='done')continue;
+    for(const row of record.result?.targets??[])rows.set(row.target.id,{...row,attempt:record.id});
+  }
+  return rows;
+}
+
+async function resolveMineGroup(state,event,input,user,runtime){
+  if(!/^[a-zA-Z0-9_-]{1,80}$/.test(input.batchId??'')||!['placed','done'].includes(event.state))
+    throw Error(mt('Recovery'));
+  const id=event.id+'-group-'+input.batchId;
+  let batch=event.groups?.find(record=>record.id===id);
+  if(batch?.state==='done')return copy(event);
+  if(event.groups?.some(record=>record!==batch&&record.state!=='done'))throw Error(mt('Recovery'));
+  if(!batch){
+    if(!Array.isArray(input.targets)||!input.targets.length)throw Error(mt('Invalid'));
+    const options={heightFeet:event.heightFeet,atmosphere:input.atmosphere,group:true};
+    const targets=normalizeMineTargets(event.profile,input.targets,{...options,runtime});
+    if(!user.isGM&&event.profile.payloadEffect&&targets.some(target=>target.actorId&&
+        !blastActor(target,runtime)?.testUserPermission(user,'OWNER')))throw Error(mt('Denied'));
+    const previous=latestMineTargets(event);
+    for(const target of targets){
+      if((previous.get(target.id)?.attempt??null)!==(target.previousAttempt??null))throw Error(mt('Recovery'));
+      previous.delete(target.id);
+    }
+    if(event.profile.requiresContact&&targets.some(target=>target.contact)&&
+        [...previous.values()].some(row=>row.target.contact))throw Error(mt('Invalid'));
+    // Replacing a calculation restores only its allocation. Other targets keep their hits.
+    const used=[...previous.values()].reduce((sum,row)=>sum+(row.directed?.intercepted??0),0);
+    options.remaining=Math.max(0,(event.profile.directed?.pellets??0)-used);
+    const {profile, actorId}=event;
+    batch={id, profile, actorId, initiatorId:user.id, initiatorName:user.name,
+      result:await calculateMine(profile,input.targets,options,runtime)};
+    await renderAttacks(batch,runtime);
+    prepareMineReceipts(batch);
+    (event.groups??=[]).push(batch);
+    const first=!event.detonatedAt && event.state==='placed';
+    if(first)event.detonatedAt=Date.now();
+    await save(state,runtime);
+    if(first&&!event.theatre)pingExplosion(event.map,event.map,runtime);
+  }
+  await publishMineReceipts(state,batch,runtime);
+  await finishMineMarker(event,runtime);
+  batch.state='done';event.state='done';event.completedAt=Date.now();
+  await save(state,runtime);return copy(event);
 }
 export async function processMineRequests(runtime=globalThis,changedUser=null){
   if(mineAuthority(runtime)?.id!==runtime.game.user.id)return;
